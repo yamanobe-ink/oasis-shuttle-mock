@@ -805,6 +805,7 @@
   }
 
   function handleClick(event) {
+    S().setActor({ type: "customer", id: "", name: "お客さま" });
     var node = event.target.closest("[data-action]");
     if (!node || !root || !root.contains(node)) return false;
     var action = node.dataset.action;
@@ -916,6 +917,7 @@
     return true;
   }
   function handleSubmit(event) {
+    S().setActor({ type: "customer", id: "", name: "お客さま" });
     var form = event.target;
     if (!form || form.dataset.form !== "customer" || !root || !root.contains(form)) return false;
     event.preventDefault();

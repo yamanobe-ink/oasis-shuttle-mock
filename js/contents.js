@@ -13,7 +13,7 @@
     ["9", "同じ受付番号で重複申込", "重複を知らせ、既存予約の確認方法を案内する", "すでに使われている受付番号では確定しません。同じ受付番号の送迎を追加するときは、完了メールのリンクから操作する案内が出ます。", ["irr-09-duplicate.png"]],
     ["10", "キャンセル待ちの受付完了", "「送迎未確定」であることと、今後の流れ", "受付完了の画面で、送迎は未確定です。空きができた場合だけ、同じ希望日時で繰り上げます。", ["irr-10-wait-done.png"]],
     ["11", "キャンセル待ちから繰上げ", "通常送迎が確定した最新状態", "同じ希望日時のまま、通常送迎が予約済みになった最新状態です。", ["irr-11-promoted.png"]],
-    ["12", "アルファードでの送迎を手配", "アルファード送迎の手配済み状態", "スタッフが手配したあと、お客さま画面では「送迎手配が確定しました」と表示されます。", ["irr-12-alphard.png"]],
+    ["12", "別車両での送迎を手配", "別車両送迎の手配済み状態", "スタッフが手配したあと、お客さま画面では「別車両送迎手配済み」と表示されます。", ["irr-12-alphard.png"]],
     ["13", "前日20時まで待機のまま", "タクシー利用案内、補助条件、繰上げ待機の継続", "予約内容は「タクシー案内済み・繰上げ待機」です。待機は続きます。案内メールには、那覇空港と店舗の直行に限る補助条件が入ります。上限は1予約あたり1,500円です。", ["irr-13-taxi-wait.png", "irr-13-taxi-mail.png"], ["予約の状態", "案内メール"]],
     ["14", "タクシー案内後に繰上げ", "通常送迎が確定し、以前のタクシー案内から変更されたこと", "お客さまの予約内容は、通常送迎の予約済みに変わっています。管理画面の履歴には、タクシー案内のあと、空きができたため通常の送迎に繰り上げた記録が残ります。", ["irr-14-confirmed.png", "irr-14-from-taxi.png"], ["お客さまの予約内容", "変更履歴"]],
     ["15", "2台予約のうち1台だけ取消", "取消対象と、残っている送迎の状態", "送迎1は取消済み、送迎2は予約済みのままです。残った送迎は取り消していません。", ["irr-15-one-cancel.png"]],
@@ -124,7 +124,8 @@
       ["req", "1. 要件定義書", "#/contents/req"],
       ["screens", "2. 画面・通知・動作確認", "#/contents/screens"],
       ["mock", "3. モック", "#/"],
-      ["irregular", "4. イレギュラー時の画面例", "#/contents/irregular"]
+      ["irregular", "4. イレギュラー時の画面例", "#/contents/irregular"],
+      ["schedule", "5. スケジュール", "#/contents/schedule"]
     ];
     return '<nav class="contents-nav">' + items.map(function (item) {
       return '<a href="' + item[2] + '"' + (item[0] === current ? ' aria-current="page"' : "") + ">" + item[1] + "</a>";
@@ -146,6 +147,7 @@
     html += '<li><a href="#/contents/screens"><strong>画面・通知・動作確認</strong></a><span>どの画面で、何を入力し、どの文言を出し、何を合格とするか。</span></li>';
     html += '<li><a href="#/"><strong>モック</strong></a><span>お客さま画面とスタッフ画面を、その場で操作する。</span></li>';
     html += '<li><a href="#/contents/irregular"><strong>イレギュラー時の画面例</strong></a><span>満枠、締切、待機、照合など、通常完了以外の画面。</span></li>';
+    html += '<li><a href="#/contents/schedule"><strong>スケジュール</strong></a><span>開発スケジュール案。</span></li>';
     html += "</ol>";
     return shell("home", html);
   }
@@ -201,6 +203,14 @@
     return shell("irregular", html);
   }
 
+  function schedule() {
+    var src = "img/schedule.png?v=52";
+    var html = "<h1>スケジュール</h1>";
+    html += "<p>送迎予約システムの開発スケジュール案です。画面をクリックすると拡大します。</p>";
+    html += '<figure class="shot wide"><button type="button" class="shot-open" aria-label="開発スケジュール案を拡大" data-shot="' + esc(src) + '" data-alt="送迎予約システム 開発スケジュール案"><img src="' + esc(src) + '" alt="送迎予約システム 開発スケジュール案"></button></figure>';
+    return shell("schedule", html);
+  }
+
   function render(mount, page, anchor) {
     var docs = global.OasisDocs || { req: "", screens: "" };
     var html = "";
@@ -210,6 +220,8 @@
       html = shell("screens", '<article class="doc">' + renderMd(docs.screens) + "</article>");
     } else if (page === "irregular") {
       html = irregular();
+    } else if (page === "schedule") {
+      html = schedule();
     } else {
       html = home();
     }

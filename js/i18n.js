@@ -115,7 +115,7 @@
     statusLater: "未予約",
     statusCancelled: "取消済み",
     statusWaiting: "キャンセル待ち（送迎未確定）",
-    statusAlphard: "送迎手配が確定しました",
+    statusAlphard: "別車両送迎手配済み",
     statusTaxi: "タクシー案内済み・繰上げ待機",
     returnVisitTime: "送迎車の出発時刻は{time}です。返却のお手続きがあるため、10分前の{arrive}までに店舗へお越しください。",
     returnShopShuttle: "■返却後に店舗からの送迎をご利用の場合",
@@ -342,7 +342,7 @@
     statusLater: "Not booked yet",
     statusCancelled: "Cancelled",
     statusWaiting: "Waitlist (shuttle not confirmed)",
-    statusAlphard: "Shuttle arrangement confirmed",
+    statusAlphard: "Other-vehicle shuttle arranged",
     statusTaxi: "Taxi guidance sent, still waiting",
     returnVisitTime: "The shuttle leaves at {time}. Please arrive at the shop by {arrive}, ten minutes earlier, so the return paperwork can be finished.",
     returnShopShuttle: "If you use the shuttle from the shop after returning the car",
@@ -567,7 +567,7 @@
     statusLater: "尚未預約",
     statusCancelled: "已取消",
     statusWaiting: "候補（接送未確定）",
-    statusAlphard: "接送安排已確定",
+    statusAlphard: "已安排其他車輛接送",
     statusTaxi: "已發送計程車說明，仍在候補",
     returnVisitTime: "接送車於{time}出發。請於10分鐘前的{arrive}前到店，以便完成還車手續。",
     returnShopShuttle: "■還車後使用門市出發的接送時",
@@ -792,7 +792,7 @@
     statusLater: "미예약",
     statusCancelled: "취소됨",
     statusWaiting: "대기 (송영 미확정)",
-    statusAlphard: "송영 배차가 확정되었습니다",
+    statusAlphard: "다른 차량 송영 배차 완료",
     statusTaxi: "택시 안내 완료, 대기 계속",
     returnVisitTime: "송영차는 {time}에 출발합니다. 반납 절차를 위해 10분 전인 {arrive}까지 매장에 와 주세요.",
     returnShopShuttle: "■반납 후 매장에서 송영을 이용하는 경우",
@@ -957,7 +957,7 @@
     if (status === "later") return t(lang, "statusLater");
     if (status === "cancelled") return t(lang, "statusCancelled");
     if (status === "waiting") return t(lang, "statusWaiting");
-    if (status === "alphard") return role === "shop" ? "アルファード送迎手配済み" : t(lang, "statusAlphard");
+    if (status === "alphard") return t(lang, "statusAlphard");
     if (status === "taxi_wait") return t(lang, "statusTaxi");
     return status || "";
   }
@@ -1089,14 +1089,14 @@
           ? "빈자리가 생겨 같은 시각의 확정 송영으로 올렸습니다."
           : "空きができたため、同じ希望日時の通常送迎として確定しました。";
     if (opts.kind === "alphard") {
-      if (opts.forShop) return "アルファードでの送迎を手配しました。通常のハイエース枠は使っていません。";
+      if (opts.forShop) return "別車両での送迎を手配しました。通常のハイエース枠は使っていません。";
       return lang === "en"
-        ? "The shuttle arrangement is confirmed."
+        ? "An other-vehicle shuttle has been arranged."
         : lang === "zh-Hant"
-          ? "接送安排已確定。"
+          ? "已安排其他車輛接送。"
           : lang === "ko"
-            ? "송영 배차가 확정되었습니다."
-            : "送迎手配が確定しました。";
+            ? "다른 차량으로 송영을 배차했습니다."
+            : "別車両での送迎を手配しました。";
     }
     if (opts.kind === "taxi") return lang === "en"
       ? "It is after 20:00 the day before, so this is the taxi guidance. The waitlist continues."
@@ -1130,9 +1130,7 @@
       staff: { ja: "送迎予約の変更", en: "Transfer updated", "zh-Hant": "接送預約變更", ko: "송영 예약 변경" },
       wait: { ja: "キャンセル待ちの受付", en: "Waitlist request", "zh-Hant": "候補受理", ko: "대기 접수" },
       promote: { ja: "キャンセル待ちの繰上げ", en: "Waitlist moved up", "zh-Hant": "候補遞補", ko: "대기 승격" },
-      alphard: opts.forShop
-        ? { ja: "アルファード送迎の手配", en: "Alphard shuttle arranged", "zh-Hant": "Alphard接送安排", ko: "알파드 송영 배차" }
-        : { ja: "送迎手配の確定", en: "Shuttle arrangement confirmed", "zh-Hant": "接送安排已確定", ko: "송영 배차 확정" },
+      alphard: { ja: "別車両での送迎手配", en: "Other-vehicle shuttle", "zh-Hant": "其他車輛接送安排", ko: "다른 차량 송영 배차" },
       taxi: { ja: "タクシー利用の案内", en: "Taxi guidance", "zh-Hant": "計程車利用說明", ko: "택시 이용 안내" }
     }[opts.kind] || { ja: "送迎予約", en: "Transfer", "zh-Hant": "接送預約", ko: "송영 예약" };
     return "【オアシスレンタカー】" + (what[lang] || what.ja);

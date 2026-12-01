@@ -741,6 +741,7 @@
       if (!raw) {
         var created = emptyState();
         seed(created, new Date());
+        ensureAccounts(created);
         global.localStorage.setItem(STORAGE_KEY, JSON.stringify(created));
         return created;
       }
@@ -748,6 +749,7 @@
       if (!state || state.version !== 1 || !Array.isArray(state.bookings)) {
         var resetState = emptyState();
         seed(resetState, new Date());
+        ensureAccounts(resetState);
         save(resetState);
         return resetState;
       }
@@ -762,6 +764,7 @@
       state.demoRun = state.demoRun || null;
       state.intervals = state.intervals || [];
       state.autoLog = state.autoLog || [];
+      ensureAccounts(state);
       if (migrateBookings(state)) save(state);
       migrateCapacity(state);
       return state;
@@ -875,6 +878,14 @@
         kind: receipt.kind
       };
     }
+    auditOp(state, result.audit || {
+      action: receipt.kind === "new" ? (result.wait ? "wait.accept" : "booking.create") : "booking.add",
+      ok: !!result.ok,
+      bookingId: result.booking ? result.booking.id : "",
+      repNo: result.booking ? result.booking.repNo : "",
+      summary: result.ok ? "申込を保存しました。" : "申込は保存していません。",
+      reason: result.ok ? "" : ((result.errors && result.errors[0] && result.errors[0].key) || ((result.slotProblems && result.slotProblems.length) ? "slot" : "failed"))
+    });
     save(state);
     result.receivedAt = receipt.receivedAt;
     return result;
@@ -949,6 +960,8 @@
     var errors = validateNew(input, receivedAt || undefined);
     if (errors.length) {
       if (receipt) return finishReceipt(state, receipt, { ok: false, errors: errors });
+      auditOp(state, { action: input.asWait ? "wait.accept" : "booking.create", ok: false, repNo: input.repNo || "", summary: "予約は保存していません。", reason: errors[0].key || "invalid" });
+      save(state);
       return { ok: false, errors: errors };
     }
     var delays = normalizeDelays(state.demoDelays);
@@ -1002,8 +1015,9 @@
     } finally {
       stampCursor = null;
     }
-    var done = { ok: true, booking: booking, mailOk: mail.ok, emails: mail.emails, savedAt: savedAt.toISOString(), mailedAt: mailedAt.toISOString() };
+    var done = { ok: true, booking: booking, mailOk: mail.ok, emails: mail.emails, savedAt: savedAt.toISOString(), mailedAt: mailedAt.toISOString(), wait: !!input.asWait };
     if (receipt) return finishReceipt(state, receipt, done);
+    auditOp(state, { action: input.asWait ? "wait.accept" : "booking.create", ok: true, bookingId: booking.id, repNo: booking.repNo, summary: verb, before: "", after: { source: booking.source } });
     save(state);
     return done;
   }
@@ -1103,6 +1117,7 @@
       (actor === "staff" ? "スタッフが" : "") + label + "時の送迎を取り消しました。"));
     var promoted = released ? promoteWaits(state) : { promoted: [] };
     var mail = sendMails(state, booking, { kind: "cancel", side: side });
+    auditOp(state, { action: "booking.cancel", ok: true, bookingId: booking.id, repNo: booking.repNo, summary: label + "時の送迎を取り消しました。", before: { status: "active" }, after: { status: "cancelled", released: released } });
     save(state);
     return { ok: true, booking: booking, released: released, promoted: promoted.promoted || [], mailOk: mail.ok };
   }
@@ -1194,7 +1209,11 @@
       if (extra > 0) delta[key] = extra;
     });
     var problems = attachSlotSides(nextLegs, checkNeeds(state, delta, null));
-    if (problems.length) return { ok: false, slotProblems: problems, kept: true };
+    if (problems.length) {
+      auditOp(state, { action: "booking.update", ok: false, bookingId: current.id, repNo: current.repNo, summary: "変更は保存していません。", reason: "slot" });
+      save(state);
+      return { ok: false, slotProblems: problems, kept: true };
+    }
 
     var summary = changeSummary(current, input, nextLegs);
     current.repNo = String(input.repNo || "").trim();
@@ -1212,6 +1231,7 @@
     current.updatedAt = isoNow();
     current.history.push(history("staff_update", "", summary));
     var mail = sendMails(state, current, { kind: "staff", side: "both" });
+    auditOp(state, { action: "booking.update", ok: true, bookingId: current.id, repNo: current.repNo, summary: summary, before: "", after: { name: current.name, outDate: current.outDate, inDate: current.inDate } });
     save(state);
     return { ok: true, booking: current, mailOk: mail.ok };
   }
@@ -1226,6 +1246,7 @@
     booking.staffMemo = next;
     booking.updatedAt = isoNow();
     booking.history.push(history("staff_memo", "", next ? "スタッフメモを保存しました。" : "スタッフメモを消しました。"));
+    auditOp(state, { action: "booking.update", ok: true, bookingId: booking.id, repNo: booking.repNo, summary: "スタッフメモを保存しました。", before: { staffMemo: prev ? "あり" : "なし" }, after: { staffMemo: next ? "あり" : "なし" } });
     save(state);
     return { ok: true, booking: booking };
   }
@@ -1304,7 +1325,11 @@
         if (used + additional > 2) blocked.push({ date: date, time: time, used: used, additional: additional });
       });
     });
-    if (blocked.length) return { ok: false, errors: [{ key: "additionalOver" }], blocked: blocked };
+    if (blocked.length) {
+      auditOp(state, { action: "capacity.change", ok: false, summary: "追加受付台数は保存していません。", reason: "additionalOver", before: "", after: { capacity: additional } });
+      save(state);
+      return { ok: false, errors: [{ key: "additionalOver" }], blocked: blocked };
+    }
     dates.forEach(function (date) {
       var times = spec.mode === "slot" ? [spec.time] : timesForDate(state, date);
       times.forEach(function (time) {
@@ -1331,6 +1356,7 @@
       over: 0
     });
     var promoted = promoteWaits(state);
+    auditOp(state, { action: "capacity.change", ok: true, summary: (additional === 0 ? "受付を停止しました。" : "追加受付台数を変更しました。"), before: "", after: { capacity: additional, mode: spec.mode, date: spec.date || "", time: spec.time || "", from: spec.from || "", to: spec.to || "" } });
     save(state);
     return { ok: true, blocked: [], slots: slotCount, promoted: promoted.promoted || [] };
   }
@@ -1371,6 +1397,7 @@
     };
     state.emails.unshift(copy);
     booking.history.push(history("mail", original.side, fail ? "最新の案内の作成に失敗しました。予約と台数は変更していません。" : "最新の予約内容で案内を作りました。予約と台数は変更していません。"));
+    auditOp(state, { action: "mail.latest", ok: !fail, bookingId: booking.id, repNo: booking.repNo, summary: fail ? "最新案内の作成に失敗しました。" : "最新案内を作成しました。", reason: fail ? "failNextMail" : "", before: { vehicles: before }, after: { vehicles: totalBookedVehicles(state) } });
     save(state);
     return { ok: copy.status === "sent", email: copy, vehiclesUnchanged: before === totalBookedVehicles(state), status: copy.status };
   }
@@ -1398,6 +1425,7 @@
     state.emails.unshift(copy);
     var booking = state.bookings.find(function (item) { return item.id === original.bookingId; });
     if (booking) booking.history.push(history("mail", original.side, fail ? "メールの再送に失敗しました。予約と台数は変更していません。" : "メールを再送しました。予約と台数は変更していません。"));
+    auditOp(state, { action: "mail.resend", ok: !fail, bookingId: original.bookingId, repNo: booking ? booking.repNo : "", summary: fail ? "メール再送に失敗しました。" : "メールを再送しました。", reason: fail ? "failNextMail" : "", before: { vehicles: before }, after: { vehicles: totalBookedVehicles(state) } });
     save(state);
     return { ok: copy.status === "sent", email: copy, vehiclesUnchanged: before === totalBookedVehicles(state), status: copy.status };
   }
@@ -1762,6 +1790,7 @@
     });
     state.autoLog = state.autoLog || [];
     state.autoLog.unshift({ at: isoNow(), kind: "taxi", count: sent, note: "画面内の手動実行です。ブラウザーを閉じた定時処理は再現していません。" });
+    auditOp(state, { action: "taxi.run", ok: true, summary: "タクシー案内の判定を実行しました。", actor: { type: "system", id: "", name: "システム" }, before: "", after: { sent: sent } });
     save(state);
     return { sent: sent, manual: true };
   }
@@ -1771,6 +1800,7 @@
     var result = promoteWaits(state);
     state.autoLog = state.autoLog || [];
     state.autoLog.unshift({ at: isoNow(), kind: "promote", count: result.promoted.length, provisional: result.provisional, note: "画面内の手動実行です。ブラウザーを閉じた定時処理は再現していません。" });
+    auditOp(state, { action: "promote.run", ok: true, summary: "繰上げ判定を実行しました。", actor: { type: "system", id: "", name: "システム" }, before: "", after: { count: result.promoted.length } });
     save(state);
     return result;
   }
@@ -1790,8 +1820,9 @@
     found.detail.status = "alphard";
     syncLegacy(booking.legs[found.side]);
     booking.updatedAt = isoNow();
-    booking.history.push(history("alphard", found.side, "アルファードでの送迎手配済みに変更しました。通常のハイエース枠は使っていません。定員と荷物はハイエースと同じと扱っていません。"));
+    booking.history.push(history("alphard", found.side, "別車両での送迎手配済みに変更しました。通常のハイエース枠は使っていません。定員と荷物はハイエースと同じと扱っていません。"));
     var mail = sendMails(state, booking, { kind: "alphard", side: found.side });
+    auditOp(state, { action: "vehicle.assign", ok: true, bookingId: booking.id, detailId: detailId, repNo: booking.repNo, summary: "別車両での送迎を手配しました。", before: { status: "waiting" }, after: { status: "alphard", side: found.side } });
     save(state);
     return { ok: true, booking: booking, mailOk: mail.ok };
   }
@@ -1817,6 +1848,7 @@
       (actor === "staff" ? "スタッフが" : "") + label + "の1台を取り消しました。ほかの明細はそのままです。"));
     var promoted = released ? promoteWaits(state) : { promoted: [] };
     var mail = sendMails(state, booking, { kind: "cancel", side: side });
+    auditOp(state, { action: "booking.cancel", ok: true, bookingId: booking.id, detailId: detailId, repNo: booking.repNo, summary: label + "の1台を取り消しました。", before: { status: "active" }, after: { status: "cancelled", released: released } });
     save(state);
     return { ok: true, booking: booking, released: released, promoted: promoted.promoted || [], mailOk: mail.ok };
   }
@@ -1840,9 +1872,14 @@
       });
       if (used) busy.push(date);
     });
-    if (busy.length) return { ok: false, errors: [{ key: "intervalBusy" }], busy: busy };
+    if (busy.length) {
+      auditOp(state, { action: "interval.change", ok: false, summary: "時間間隔は保存していません。", reason: "intervalBusy", before: "", after: { from: spec.from, to: spec.to, step: step } });
+      save(state);
+      return { ok: false, errors: [{ key: "intervalBusy" }], busy: busy };
+    }
     state.intervals = state.intervals || [];
     state.intervals.push({ id: uid("iv"), from: spec.from, to: spec.to, step: step, at: isoNow() });
+    auditOp(state, { action: "interval.change", ok: true, summary: "時間間隔を保存しました。", before: "", after: { from: spec.from, to: spec.to, step: step } });
     save(state);
     return { ok: true, times: buildTimes(step) };
   }
@@ -1963,10 +2000,224 @@
     var before = load();
     var bookingStamp = JSON.stringify(before.bookings);
     before.csvPreviewAt = isoNow();
+    auditOp(before, { action: "csv.preview", ok: true, summary: "照合イメージを更新しました。予約データは変更していません。", before: "", after: { csvFileImport: false } });
     save(before);
     var image = csvImage();
     image.unchanged = JSON.stringify(load().bookings) === bookingStamp;
     return image;
+  }
+
+  var actorBox = { type: "system", id: "", name: "システム" };
+
+  function setActor(actor) {
+    actorBox = actor ? { type: actor.type || "system", id: actor.id || "", name: actor.name || "" } : { type: "system", id: "", name: "システム" };
+  }
+
+  function auditOp(state, entry) {
+    entry = entry || {};
+    var actor = entry.anonymous ? { type: "", id: "", name: "" } : (entry.actor || actorBox);
+    state.auditLog = state.auditLog || [];
+    var row = {
+      id: uid("audit"),
+      at: isoNow(),
+      actorType: actor.type || "",
+      actorId: actor.id || "",
+      actorName: actor.type ? (actor.name || "") : "",
+      action: entry.action || "",
+      bookingId: entry.bookingId || "",
+      detailId: entry.detailId || "",
+      repNo: entry.repNo || "",
+      summary: entry.summary || "",
+      before: entry.before == null ? "" : entry.before,
+      after: entry.after == null ? "" : entry.after,
+      ok: !!entry.ok,
+      reason: entry.reason || ""
+    };
+    state.auditLog.push(row);
+    return row;
+  }
+
+  function demoAccounts() {
+    return [
+      { id: "staff-admin-demo", name: "デモ管理者", email: "admin.demo@example.com", password: "Demo-Admin-1", role: "admin", status: "active" },
+      { id: "staff-one-demo", name: "デモスタッフ1", email: "staff1.demo@example.com", password: "Demo-Staff-1", role: "staff", status: "active" },
+      { id: "staff-two-demo", name: "デモスタッフ2", email: "staff2.demo@example.com", password: "Demo-Staff-2", role: "staff", status: "active" }
+    ];
+  }
+
+  function publicStaff(staff) {
+    return { id: staff.id, name: staff.name, email: staff.email, role: staff.role, status: staff.status };
+  }
+
+  function ensureAccounts(state) {
+    var fresh = !Array.isArray(state.staff);
+    if (fresh) state.staff = demoAccounts();
+    state.auditLog = state.auditLog || [];
+    if (!state.auditSeeded) {
+      var past = new Date(nowDate().getTime() - 400 * 86400000).toISOString();
+      var recent = new Date(nowDate().getTime() - 86400000).toISOString();
+      state.auditLog.push({
+        id: "audit-seed-old", at: past, actorType: "staff", actorId: "staff-one-demo", actorName: "デモスタッフ1",
+        action: "booking.create", bookingId: "", detailId: "", repNo: "SEED-OLD", summary: "保存期間の確認用です。記録から1年を超えています。",
+        before: "", after: { sample: true }, ok: true, reason: ""
+      });
+      state.auditLog.push({
+        id: "audit-seed-new", at: recent, actorType: "staff", actorId: "staff-admin-demo", actorName: "デモ管理者",
+        action: "booking.update", bookingId: "", detailId: "", repNo: "SEED-NEW", summary: "保存期間の確認用です。記録から1年以内です。",
+        before: { sample: "前" }, after: { sample: "後" }, ok: true, reason: ""
+      });
+      state.auditSeeded = true;
+      save(state);
+    }
+  }
+
+  function activeAdmins(state, exceptId) {
+    return (state.staff || []).filter(function (staff) {
+      return staff.role === "admin" && staff.status === "active" && staff.id !== exceptId;
+    });
+  }
+
+  function actorIsAdmin(state) {
+    if (actorBox.type !== "staff" || !actorBox.id) return false;
+    var staff = (state.staff || []).find(function (item) { return item.id === actorBox.id; });
+    return !!(staff && staff.role === "admin" && staff.status === "active");
+  }
+
+  function loginStaff(email, password) {
+    var state = load();
+    var mail = String(email || "").trim().toLowerCase();
+    var staff = (state.staff || []).find(function (item) { return String(item.email).toLowerCase() === mail; });
+    if (!staff || staff.password !== String(password || "") || staff.status !== "active") {
+      auditOp(state, { anonymous: true, action: "login.fail", ok: false, summary: "ログインに失敗しました。", reason: staff && staff.status !== "active" ? "suspended" : "unmatched" });
+      save(state);
+      return { ok: false, reason: staff && staff.status !== "active" ? "suspended" : "unmatched" };
+    }
+    auditOp(state, { action: "login.ok", ok: true, summary: "ログインしました。", actor: { type: "staff", id: staff.id, name: staff.name } });
+    save(state);
+    return { ok: true, staff: publicStaff(staff) };
+  }
+
+  function logoutStaff() {
+    var state = load();
+    auditOp(state, { action: "logout", ok: true, summary: "ログアウトしました。" });
+    save(state);
+    return { ok: true };
+  }
+
+  function resetStaffPassword(email, password) {
+    var state = load();
+    var mail = String(email || "").trim().toLowerCase();
+    var next = String(password || "");
+    var staff = (state.staff || []).find(function (item) { return String(item.email).toLowerCase() === mail; });
+    if (!staff || staff.status === "suspended") {
+      auditOp(state, { anonymous: true, action: "account.password", ok: false, summary: "パスワード再設定は完了していません。", reason: "unmatched" });
+      save(state);
+      return { ok: false, reason: "unmatched" };
+    }
+    if (next.length < 8) {
+      auditOp(state, { anonymous: true, action: "account.password", ok: false, summary: "パスワード再設定は完了していません。", reason: "short" });
+      save(state);
+      return { ok: false, reason: "short" };
+    }
+    staff.password = next;
+    auditOp(state, { action: "account.password", ok: true, summary: staff.name + " のパスワードを再設定しました。", actor: { type: "staff", id: staff.id, name: staff.name } });
+    save(state);
+    return { ok: true };
+  }
+
+  function inviteStaff(input) {
+    var state = load();
+    if (!actorIsAdmin(state)) return { ok: false, reason: "forbidden" };
+    var name = String(input.name || "").trim();
+    var email = String(input.email || "").trim().toLowerCase();
+    if (!name || !/@example\.(com|jp)$/.test(email)) return { ok: false, reason: "invalid" };
+    if ((state.staff || []).some(function (item) { return item.email === email; })) return { ok: false, reason: "duplicate" };
+    var password = "Invite-" + Math.random().toString(36).slice(2, 8);
+    var staff = { id: uid("staff"), name: name, email: email, password: password, role: "staff", status: "invited" };
+    state.staff.push(staff);
+    auditOp(state, { action: "account.invite", ok: true, summary: name + " を招待しました。", after: { email: email, role: "staff", status: "invited" } });
+    save(state);
+    return { ok: true, staff: publicStaff(staff), demoPassword: password };
+  }
+
+  function activateStaff(id) {
+    var state = load();
+    if (!actorIsAdmin(state)) return { ok: false, reason: "forbidden" };
+    var staff = (state.staff || []).find(function (item) { return item.id === id; });
+    if (!staff) return { ok: false, reason: "missing" };
+    var before = staff.status;
+    staff.status = "active";
+    auditOp(state, { action: "account.activate", ok: true, summary: staff.name + " の利用を開始しました。", before: { status: before }, after: { status: "active" } });
+    save(state);
+    return { ok: true, staff: publicStaff(staff) };
+  }
+
+  function suspendStaff(id) {
+    var state = load();
+    if (!actorIsAdmin(state)) return { ok: false, reason: "forbidden" };
+    var staff = (state.staff || []).find(function (item) { return item.id === id; });
+    if (!staff) return { ok: false, reason: "missing" };
+    if (staff.role === "admin" && staff.status === "active" && !activeAdmins(state, staff.id).length) {
+      auditOp(state, { action: "account.suspend", ok: false, summary: "最後の管理責任者は停止していません。", reason: "lastAdmin" });
+      save(state);
+      return { ok: false, reason: "lastAdmin" };
+    }
+    var before = staff.status;
+    staff.status = "suspended";
+    auditOp(state, { action: "account.suspend", ok: true, summary: staff.name + " を利用停止にしました。", before: { status: before, name: staff.name }, after: { status: "suspended", name: staff.name } });
+    save(state);
+    return { ok: true, staff: publicStaff(staff) };
+  }
+
+  function setStaffRole(id, role) {
+    var state = load();
+    if (!actorIsAdmin(state)) return { ok: false, reason: "forbidden" };
+    if (role !== "admin" && role !== "staff") return { ok: false, reason: "invalid" };
+    var staff = (state.staff || []).find(function (item) { return item.id === id; });
+    if (!staff) return { ok: false, reason: "missing" };
+    if (staff.role === "admin" && role !== "admin" && staff.status === "active" && !activeAdmins(state, staff.id).length) {
+      auditOp(state, { action: "account.role", ok: false, summary: "最後の管理責任者は変更していません。", reason: "lastAdmin" });
+      save(state);
+      return { ok: false, reason: "lastAdmin" };
+    }
+    var before = staff.role;
+    staff.role = role;
+    auditOp(state, { action: "account.role", ok: true, summary: staff.name + " の権限を変更しました。", before: { role: before }, after: { role: role } });
+    save(state);
+    return { ok: true, staff: publicStaff(staff) };
+  }
+
+  function purgeAudit() {
+    var state = load();
+    var limit = nowDate().getTime() - 365 * 86400000;
+    var beforeCount = (state.auditLog || []).length;
+    state.auditLog = (state.auditLog || []).filter(function (row) {
+      return new Date(row.at).getTime() >= limit;
+    });
+    var removed = beforeCount - state.auditLog.length;
+    auditOp(state, { action: "audit.purge", ok: true, summary: "保存期間の管理処理を実行しました。", actor: { type: "system", id: "", name: "システム" }, before: { count: beforeCount }, after: { removed: removed, kept: state.auditLog.length } });
+    save(state);
+    return { ok: true, removed: removed, kept: state.auditLog.length, manual: true };
+  }
+
+  function searchAudit(query) {
+    query = query || {};
+    var from = query.from ? new Date(query.from + "T00:00:00+09:00").getTime() : null;
+    var to = query.to ? new Date(query.to + "T23:59:59.999+09:00").getTime() : null;
+    var rep = String(query.repNo || "").trim().toUpperCase();
+    return load().auditLog.filter(function (row) {
+      var at = new Date(row.at).getTime();
+      if (from != null && at < from) return false;
+      if (to != null && at > to) return false;
+      if (query.action && row.action !== query.action) return false;
+      if (query.bookingId && row.bookingId !== query.bookingId) return false;
+      if (query.actor === "customer" && row.actorType !== "customer") return false;
+      if (query.actor === "system" && row.actorType !== "system") return false;
+      if (query.actor === "unknown" && (row.actorType || row.actorId)) return false;
+      if (query.actor && query.actor !== "customer" && query.actor !== "system" && query.actor !== "unknown" && query.actor !== "all" && row.actorId !== query.actor) return false;
+      if (rep && String(row.repNo || "").toUpperCase().indexOf(rep) < 0) return false;
+      return true;
+    }).slice().reverse();
   }
 
   global.OasisStore = {
@@ -1998,7 +2249,23 @@
     fingerprintSide: fingerprintSide,
     receiveLog: function () { return (load().receiveLog || []).slice(); },
     demoDelays: function () { return normalizeDelays(load().demoDelays); },
-    features: { waitlist: true, alphard: true, scheduledJobs: false, csvFileImport: false },
+    features: { waitlist: true, alphard: true, scheduledJobs: false, csvFileImport: false, productionAuth: false, auditRetentionJob: false },
+    setActor: setActor,
+    loginStaff: loginStaff,
+    logoutStaff: logoutStaff,
+    resetStaffPassword: resetStaffPassword,
+    inviteStaff: inviteStaff,
+    activateStaff: activateStaff,
+    suspendStaff: suspendStaff,
+    setStaffRole: setStaffRole,
+    purgeAudit: purgeAudit,
+    searchAudit: searchAudit,
+    staffList: function () { return (load().staff || []).map(publicStaff); },
+    staffById: function (id) {
+      var staff = (load().staff || []).find(function (item) { return item.id === id; });
+      return staff ? publicStaff(staff) : null;
+    },
+    auditById: function (id) { return (load().auditLog || []).find(function (item) { return item.id === id; }) || null; },
     runTaxiSweep: runTaxiSweep,
     runPromotion: runPromotion,
     assignAlphard: assignAlphard,

@@ -14,7 +14,19 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
     });
   }
-  function authed() { return sessionStorage.getItem("oasis-staff") === "1"; }
+  function sessionStaff() {
+    var id = sessionStorage.getItem("oasis-staff-id") || "";
+    if (!id) return null;
+    var staff = S().staffById(id);
+    if (!staff || staff.status !== "active") {
+      sessionStorage.removeItem("oasis-staff-id");
+      sessionStorage.removeItem("oasis-staff");
+      return null;
+    }
+    S().setActor({ type: "staff", id: staff.id, name: staff.name });
+    return staff;
+  }
+  function authed() { return !!sessionStaff(); }
   function je(error) {
     var local = {
       rangeInvalid: "期間は、開始から終了まで120日以内で指定してください。",
@@ -52,13 +64,16 @@
       ["#/staff/capacity", "受付台数の変更", "capacity"],
       ["#/staff/interval", "時間間隔の変更", "interval"],
       ["#/staff/csv", "照合イメージ", "csv"],
-      ["#/staff/mail", "メール", "mail"]
+      ["#/staff/mail", "メール", "mail"],
+      ["#/staff/audit", "操作履歴", "audit"]
     ];
+    var me = sessionStaff();
+    if (me && me.role === "admin") links.push(["#/staff/accounts", "スタッフアカウント", "accounts"]);
     return banner() + '<div class="staff"><aside class="side"><a class="side-brand" href="#/staff"><span class="mark">O</span><span><strong>OASIS</strong><br><span class="muted">STAFF</span></span></a>' +
       links.map(function (link) {
         return '<a class="nav-link' + (active === link[2] ? " active" : "") + '" href="' + link[0] + '">' + link[1] + "</a>";
       }).join("") +
-      '<button type="button" class="nav-link" data-action="logout">ログアウト</button><a class="side-extra" href="#/">お客さま画面</a><p class="side-foot">デモ用の共通アカウントです。全員同じ権限です。</p></aside><div class="main">' + body + "</div></div>";
+      '<button type="button" class="nav-link" data-action="logout">ログアウト</button><a class="side-extra" href="#/">お客さま画面</a><p class="side-foot">' + esc(me ? me.name + " / " + (me.role === "admin" ? "管理責任者" : "スタッフ") : "") + '</p><p class="side-foot">デモ用の個人アカウントです。本番の認証ではありません。</p></aside><div class="main">' + body + "</div></div>";
   }
   function paint() {
     if (!root) return;
@@ -278,12 +293,22 @@
   }
 
   function loginHtml() {
-    return banner() + '<div class="login-wrap"><form class="login-card" data-form="staff" data-kind="login"><p class="eyebrow">OASIS STAFF</p><h1>デモログイン</h1><div class="warn-box">これは操作確認用の共通アカウントです。本番の認証情報ではありません。全員同じ権限で入れます。</div>' +
+    return banner() + '<div class="login-wrap"><form class="login-card" data-form="staff" data-kind="login"><p class="eyebrow">OASIS STAFF</p><h1>スタッフログイン</h1><div class="warn-box">デモ用の個人アカウントです。実在するパスワードは使わないでください。本番の認証は未実装です。</div>' +
       errorBox() +
-      '<div class="field"><div class="label-row">スタッフID</div><input class="input" name="user" value="oasis-demo" autocomplete="off"></div>' +
-      '<div class="field"><div class="label-row">パスワード</div><input class="input" name="pass" type="text" value="oasis-demo" autocomplete="off"></div>' +
-      '<p class="hint">IDもパスワードも oasis-demo です。本番では使いません。</p>' +
-      '<button class="btn primary" type="submit">ログイン</button></form></div>';
+      '<div class="field"><div class="label-row">メールアドレス</div><input class="input" name="email" autocomplete="off"></div>' +
+      '<div class="field"><div class="label-row">パスワード</div><input class="input" name="pass" type="password" autocomplete="off"></div>' +
+      '<p class="hint">管理責任者 admin.demo@example.com / Demo-Admin-1<br>スタッフ staff1.demo@example.com / Demo-Staff-1<br>スタッフ staff2.demo@example.com / Demo-Staff-2</p>' +
+      '<button class="btn primary" type="submit">ログイン</button></form><p><a href="#/staff/password">パスワードを再設定</a></p></div>';
+  }
+  function passwordHtml() {
+    if (ui.passwordDone) {
+      return banner() + '<div class="login-wrap"><div class="login-card"><h1>再設定を受け付けました</h1><p>デモ上のパスワードを更新しました。メールは送信していません。本番の再設定手続きではありません。</p><p><a href="#/staff">ログインへ</a></p></div></div>';
+    }
+    return banner() + '<div class="login-wrap"><form class="login-card" data-form="staff" data-kind="password"><h1>パスワードの再設定</h1><div class="warn-box">この画面はデモです。再設定メールは送りません。</div>' + errorBox() +
+      '<div class="field"><div class="label-row">メールアドレス</div><input class="input" name="email" autocomplete="off"></div>' +
+      '<div class="field"><div class="label-row">新しいパスワード</div><input class="input" name="pass" type="password" autocomplete="off"></div>' +
+      '<p class="hint">8文字以上にしてください。デモ用の文字列で構いません。</p>' +
+      '<button class="btn primary" type="submit">再設定する</button></form><p><a href="#/staff">ログインへ戻る</a></p></div>';
   }
 
   function listHtml() {
@@ -306,11 +331,11 @@
       });
     }
     html += "</section>";
-    html += '<div class="day-layout"><section class="panel board-panel"><h2>予約</h2><p class="sub">時刻の早い順です。予約済み、キャンセル待ち、タクシー案内済み、アルファード手配済みを含みます。取消済みは下のチェックで表示します。</p><div class="filters"><input class="input" name="filter" aria-label="氏名・受付番号" placeholder="氏名・受付番号" value="' + esc(ui.filter) + '"><label class="check"><input type="checkbox" name="cancelled"' + (ui.cancelled ? " checked" : "") + "> 取消済みも表示</label></div><div class=\"table-wrap\"><table><thead><tr><th>時刻</th><th>区分</th><th>場所</th><th>氏名</th><th>台数</th><th>人数</th><th>受付番号</th><th>状態</th></tr></thead><tbody>";
+    html += '<div class="day-layout"><section class="panel board-panel"><h2>予約</h2><p class="sub">時刻の早い順です。予約済み、キャンセル待ち、タクシー案内済み、別車両手配済みを含みます。取消済みは下のチェックで表示します。</p><div class="filters"><input class="input" name="filter" aria-label="氏名・受付番号" placeholder="氏名・受付番号" value="' + esc(ui.filter) + '"><label class="check"><input type="checkbox" name="cancelled"' + (ui.cancelled ? " checked" : "") + "> 取消済みも表示</label></div><div class=\"table-wrap\"><table><thead><tr><th>時刻</th><th>区分</th><th>場所</th><th>氏名</th><th>台数</th><th>人数</th><th>受付番号</th><th>状態</th></tr></thead><tbody>";
     if (!filtered.length) html += '<tr><td colspan="8">この日の予約はありません。</td></tr>';
     filtered.forEach(function (row) {
       var place = row.leg.place === "airport" ? "那覇空港" : "赤嶺駅";
-      var statusLabel = { booked: "予約済み", cancelled: "取消済み", waiting: "キャンセル待ち", taxi_wait: "タクシー案内済み", alphard: "アルファード手配済み" }[row.leg.status] || row.leg.status;
+      var statusLabel = { booked: "予約済み", cancelled: "取消済み", waiting: "キャンセル待ち", taxi_wait: "タクシー案内済み", alphard: "別車両手配済み" }[row.leg.status] || row.leg.status;
       html += '<tr class="clickable" data-href="#/staff/booking/' + row.booking.id + '"><td>' + esc(row.leg.time) + "</td><td>" + (row.side === "pickup" ? "貸出" : "返却") + "</td><td>" + place + "</td><td>" + esc(row.booking.name) + "</td><td>" + esc(row.leg.vehicles) + "台</td><td>" + esc(row.leg.pax) + "名</td><td>" + esc(row.booking.repNo) + "</td><td>" + esc(statusLabel) + "</td></tr>";
     });
     html += '</tbody></table></div></section><section class="panel board-panel"><h2>枠ごとの空き</h2><p class="sub">予約済み台数と、これから追加で受け付ける台数です。</p><div class="slots">';
@@ -338,7 +363,7 @@
       line("貸出日", ymdText(booking.outDate)) + line("返却日", ymdText(booking.inDate)) +
       line("備考", booking.note || "なし") + line("記録", booking.source === "staff" ? "スタッフ登録" : (booking.consentAt ? "お客さまの同意あり" : "同意なし")) +
       '<p><a href="#/r/' + esc(booking.token) + '">お客さま向けの確認リンク</a></p></div></section>';
-    html += '<section class="panel"><h2>変更・取消履歴</h2><ul class="history">' + booking.history.map(function (item) {
+    html += '<section class="panel"><h2>変更・取消履歴</h2><p class="audit-jump"><a href="#/staff/booking/' + esc(id) + '/audit">この予約の操作履歴</a></p><ul class="history">' + booking.history.map(function (item) {
       return "<li><span class=\"muted\">" + esc(jstWhen(item.at)) + "</span><br>" + esc(item.message) + "</li>";
     }).join("") + "</ul></section>";
     html += '<section class="panel"><h2>メールの仮送信</h2><div class="panel-body">';
@@ -404,7 +429,7 @@
     var leg = booking.legs[side];
     var title = side === "pickup" ? "貸出時" : "返却時";
     var place = leg.place === "airport" ? "那覇空港" : leg.place === "akamine" ? "モノレール赤嶺駅" : "—";
-    var labels = { booked: "予約済み", not_needed: "送迎不要", later: "未予約", cancelled: "取消済み", waiting: "キャンセル待ち", taxi_wait: "タクシー案内済み・待機継続", alphard: "アルファード送迎手配済み" };
+    var labels = { booked: "予約済み", not_needed: "送迎不要", later: "未予約", cancelled: "取消済み", waiting: "キャンセル待ち", taxi_wait: "タクシー案内済み・待機継続", alphard: "別車両送迎手配済み" };
     var html = '<article class="side-card ' + (leg.status === "booked" ? "booked" : leg.status) + '"><h2>' + title + '</h2><p><span class="tag">' + (labels[leg.status] || leg.status) + "</span></p>";
     if (leg.status === "not_needed") html += "<p>送迎不要です。枠は使っていません。</p>";
     else if (leg.status === "later") html += "<p>未予約です。枠は使っていません。</p>";
@@ -422,8 +447,8 @@
           html += '<p><button type="button" class="btn danger small" data-action="staff-cancel-detail" data-token="' + esc(booking.token) + '" data-side="' + side + '" data-detail="' + esc(detail.id) + '">この1台を取り消す</button></p>';
         }
         if (detail.status === "waiting" || detail.status === "taxi_wait") {
-          html += '<p class="hint">アルファードは通常のハイエース枠を使いません。定員と荷物はハイエースと同じと扱わず、スタッフが確認してください。貸出車を空港へ届ける操作ではありません。</p>';
-          html += '<p><button type="button" class="btn ghost small" data-action="alphard" data-id="' + esc(booking.id) + '" data-detail="' + esc(detail.id) + '">アルファード送迎手配済みにする</button></p>';
+          html += '<p class="hint">別車両は通常のハイエース枠を使いません。定員と荷物はハイエースと同じと扱わず、スタッフが確認してください。貸出車を空港へ届ける操作ではありません。</p>';
+          html += '<p><button type="button" class="btn ghost small" data-action="alphard" data-id="' + esc(booking.id) + '" data-detail="' + esc(detail.id) + '">別車両送迎手配済みにする</button></p>';
         }
       });
     } else {
@@ -457,7 +482,7 @@
     html += '<div class="table-wrap panel"><table><thead><tr><th>希望日時</th><th>順序</th><th>区分</th><th>氏名</th><th>人数</th><th>荷物</th><th>状態</th></tr></thead><tbody>';
     if (!rows.length) html += '<tr><td colspan="7">待機はありません。</td></tr>';
     rows.forEach(function (row, index) {
-      var label = { waiting: "キャンセル待ち", taxi_wait: "タクシー案内済み・待機継続", alphard: "アルファード手配済み" }[row.detail.status];
+      var label = { waiting: "キャンセル待ち", taxi_wait: "タクシー案内済み・待機継続", alphard: "別車両手配済み" }[row.detail.status];
       html += '<tr class="clickable" data-href="#/staff/booking/' + esc(row.booking.id) + '"><td>' + esc(row.detail.date + " " + row.detail.time) + "</td><td>" + (index + 1) + "</td><td>" + (row.side === "pickup" ? "貸出" : "返却") + "</td><td>" + esc(row.booking.name) + "</td><td>" + esc(row.detail.pax) + "名</td><td>" + esc(row.detail.luggage) + "個</td><td>" + label + "</td></tr>";
     });
     html += "</tbody></table></div>";
@@ -793,7 +818,7 @@
     var image = S().csvImage();
     var labels = { match: "一致", check: "要確認", missing: "未確認", unimported: "未確認" };
     var html = '<div class="main-head"><div><p class="eyebrow">CSV IMAGE</p><h1>自動照合の画面イメージ</h1></div></div>';
-    html += '<div class="warn-box">' + esc(image.note || "") + " 不一致でも送迎は自動で取り消しません。再取込は表示時刻だけを更新し、予約・待機順・アルファードの振分けは変えません。</div>";
+    html += '<div class="warn-box">' + esc(image.note || "") + " 不一致でも送迎は自動で取り消しません。再取込は表示時刻だけを更新し、予約・待機順・別車両の手配は変えません。</div>";
     html += '<p><button type="button" class="btn ghost" data-action="csv-reload">サンプル照合を再表示</button></p>';
     html += '<form class="panel" style="padding:16px" onsubmit="return false"><div class="field"><div class="label-row">CSVファイル</div><input class="input" type="file" disabled><p class="hint">このモックではファイルを読み込みません。下の表は架空データです。</p></div></form>';
     html += '<p>画面イメージ上の確認時刻：' + esc(image.takenAt.ymd + " " + image.takenAt.hour + ":" + image.takenAt.minute) + "（日本時間） / 予約件数 " + image.bookingCount + " 件。この画面を開いても件数は変わりません。</p>";
@@ -844,7 +869,88 @@
     }).join("<br>");
   }
 
+  var AUDIT_LABELS = {
+    "booking.create": "予約の登録", "booking.add": "送迎の追加", "booking.update": "予約の変更", "booking.cancel": "予約の取消",
+    "wait.accept": "キャンセル待ちの受付", "capacity.change": "受付枠の変更", "interval.change": "時間間隔の変更",
+    "vehicle.assign": "別車両での送迎手配", "csv.preview": "CSV取込", "mail.resend": "メール再送", "mail.latest": "最新案内の送信",
+    "account.invite": "アカウントの招待", "account.activate": "利用開始", "account.suspend": "利用停止", "account.role": "権限変更",
+    "account.password": "パスワード再設定", "login.ok": "ログイン成功", "login.fail": "ログイン失敗", "logout": "ログアウト",
+    "promote.run": "繰上げ", "taxi.run": "タクシー案内", "audit.purge": "保存期間の管理処理"
+  };
+  function auditQuery() {
+    ui.audit = ui.audit || { from: "", to: "", actor: "all", action: "", repNo: "" };
+    return ui.audit;
+  }
+  function auditRows(extra) {
+    return S().searchAudit(Object.assign({}, auditQuery(), extra || {}));
+  }
+  function auditTable(rows) {
+    if (!rows.length) return "<p>該当する履歴はありません。</p>";
+    return '<div class="table-wrap"><table><thead><tr><th>日時</th><th>操作者</th><th>種類</th><th>対象</th><th>結果</th><th>概要</th></tr></thead><tbody>' +
+      rows.map(function (row) {
+        var who = row.actorName || (row.actorType === "customer" ? "お客さま" : row.actorType === "system" ? "システム" : "特定できない");
+        var target = row.repNo || row.bookingId || "—";
+        return '<tr><td><a href="#/staff/audit/' + esc(row.id) + '">' + esc(S().formatJst(new Date(row.at))) + "</a></td><td>" + esc(who) + "</td><td>" + esc(AUDIT_LABELS[row.action] || row.action) + "</td><td>" + esc(target) + "</td><td>" + (row.ok ? "成功" : "失敗") + "</td><td>" + esc(row.summary) + "</td></tr>";
+      }).join("") + "</tbody></table></div>";
+  }
+  function auditHtml(bookingId) {
+    var q = auditQuery();
+    var staff = S().staffList();
+    var html = '<div class="main-head"><div><p class="eyebrow">AUDIT</p><h1>' + (bookingId ? "この予約の操作履歴" : "操作履歴") + '</h1></div></div>';
+    html += '<div class="warn-box">履歴の編集と削除はできません。このブラウザーの保存データは開発者ツールから変更できます。本番の改ざん防止ではありません。</div>';
+    if (!bookingId) {
+      html += '<form data-form="staff" data-kind="audit" class="panel" style="padding:16px;margin:12px 0">';
+      html += '<div class="pair"><div class="field"><label class="label-row">開始日</label><input class="input" type="date" name="from" value="' + esc(q.from) + '"></div><div class="field"><label class="label-row">終了日</label><input class="input" type="date" name="to" value="' + esc(q.to) + '"></div></div>';
+      html += '<div class="pair"><div class="field"><label class="label-row">操作者</label><select class="select" name="actor"><option value="all">すべて</option><option value="customer"' + (q.actor === "customer" ? " selected" : "") + '>お客さま</option><option value="system"' + (q.actor === "system" ? " selected" : "") + '>システム</option><option value="unknown"' + (q.actor === "unknown" ? " selected" : "") + ">特定できない</option>" + staff.map(function (item) { return '<option value="' + esc(item.id) + '"' + (q.actor === item.id ? " selected" : "") + ">" + esc(item.name) + "</option>"; }).join("") + "</select></div>";
+      html += '<div class="field"><label class="label-row">種類</label><select class="select" name="action"><option value="">すべて</option>' + Object.keys(AUDIT_LABELS).map(function (key) { return '<option value="' + key + '"' + (q.action === key ? " selected" : "") + ">" + AUDIT_LABELS[key] + "</option>"; }).join("") + "</select></div></div>";
+      html += '<div class="field"><label class="label-row">受付番号</label><input class="input" name="repNo" value="' + esc(q.repNo) + '"></div><button class="btn primary" type="submit">検索</button></form>';
+    }
+    html += auditTable(auditRows(bookingId ? { bookingId: bookingId, from: "", to: "", actor: "all", action: "", repNo: "" } : {}));
+    return shell("audit", html);
+  }
+  function auditValue(value) {
+    if (value == null || value === "") return "—";
+    if (typeof value === "object") return Object.keys(value).map(function (key) { return key + ": " + value[key]; }).join(" / ");
+    return String(value);
+  }
+  function auditDetailHtml(id) {
+    var row = S().auditById(id);
+    if (!row) return shell("audit", "<h1>履歴が見つかりません。</h1>");
+    var who = row.actorName || (row.actorType === "customer" ? "お客さま" : row.actorType === "system" ? "システム" : "特定できない");
+    var html = '<div class="main-head"><div><p class="eyebrow">AUDIT</p><h1>' + esc(AUDIT_LABELS[row.action] || row.action) + '</h1></div><a class="btn ghost" href="#/staff/audit">一覧へ</a></div>';
+    html += '<section class="panel"><div class="panel-body">';
+    html += "<p>履歴ID：" + esc(row.id) + "</p><p>日時：" + esc(S().formatJst(new Date(row.at))) + "</p><p>操作者：" + esc(who) + (row.actorId ? " / " + esc(row.actorId) : "") + "</p>";
+    html += "<p>結果：" + (row.ok ? "成功" : "失敗") + "</p><p>内容：" + esc(row.summary) + "</p>";
+    if (!row.ok) html += "<p>失敗理由：" + esc(row.reason || "—") + "</p>";
+    html += "<p>変更前：" + esc(auditValue(row.before)) + "</p><p>変更後：" + esc(auditValue(row.after)) + "</p>";
+    if (row.bookingId) html += '<p><a href="#/staff/booking/' + esc(row.bookingId) + '">対象の予約</a></p>';
+    html += "</div></section>";
+    return shell("audit", html);
+  }
+  function accountsHtml() {
+    var me = sessionStaff();
+    if (!me || me.role !== "admin") return shell("accounts", '<h1>スタッフアカウント</h1><div class="warn-box">この操作は管理責任者だけが実行できます。</div>');
+    var html = '<div class="main-head"><div><p class="eyebrow">ACCOUNTS</p><h1>スタッフアカウント</h1></div></div>';
+    html += errorBox();
+    html += '<div class="warn-box">招待メールは送信しません。表示される初期パスワードは、この画面だけのデモです。</div>';
+    if (ui.demoPassword) html += '<div class="warn-box">招待したアカウントのデモ用初期パスワード：' + esc(ui.demoPassword) + "</div>";
+    html += '<form data-form="staff" data-kind="invite" class="panel" style="padding:16px;margin:12px 0"><h2>招待</h2><div class="pair"><div class="field"><label class="label-row">氏名</label><input class="input" name="name"></div><div class="field"><label class="label-row">メールアドレス</label><input class="input" name="email" placeholder="name.demo@example.com"></div></div><button class="btn primary" type="submit">招待する</button></form>';
+    html += '<div class="table-wrap"><table><thead><tr><th>氏名</th><th>メール</th><th>権限</th><th>状態</th><th></th></tr></thead><tbody>';
+    S().staffList().forEach(function (staff) {
+      var status = staff.status === "active" ? "利用開始済み" : staff.status === "invited" ? "招待中" : "停止";
+      html += "<tr><td>" + esc(staff.name) + "</td><td>" + esc(staff.email) + "</td><td>" + (staff.role === "admin" ? "管理責任者" : "スタッフ") + "</td><td>" + status + "</td><td>";
+      if (staff.status === "invited") html += '<button type="button" class="btn ghost small" data-action="activate-staff" data-id="' + esc(staff.id) + '">利用開始</button> ';
+      if (staff.status !== "suspended") html += '<button type="button" class="btn ghost small" data-action="suspend-ask" data-id="' + esc(staff.id) + '">利用停止</button> ';
+      html += '<form data-form="staff" data-kind="role" data-id="' + esc(staff.id) + '" class="inline"><select class="select" name="role"><option value="staff"' + (staff.role === "staff" ? " selected" : "") + '>スタッフ</option><option value="admin"' + (staff.role === "admin" ? " selected" : "") + '>管理責任者</option></select><button class="btn ghost small" type="submit">権限を変更</button></form>';
+      html += "</td></tr>";
+    });
+    html += "</tbody></table></div>";
+    if (ui.suspendAsk) html += '<div class="modal-back"><div class="modal" role="dialog"><h2>利用停止</h2><p>停止するとログインできなくなります。過去の操作履歴は残します。</p><button type="button" class="btn primary" data-action="suspend-staff" data-id="' + esc(ui.suspendAsk) + '">停止する</button> <button type="button" class="btn ghost" data-action="suspend-back">やめる</button></div></div>';
+    return shell("accounts", html);
+  }
+
   function staffHtml() {
+    if ((route[0] || "") === "password") return passwordHtml();
     if (!authed()) return loginHtml();
     var head = route[0] || "list";
     if (head === "new") return newHtml();
@@ -853,7 +959,11 @@
     if (head === "interval") return intervalHtml();
     if (head === "csv") return csvHtml();
     if (head === "mail") return route[1] ? mailHtml(route[1]) : mailListHtml();
+    if (head === "audit" && route[1]) return auditDetailHtml(route[1]);
+    if (head === "audit") return auditHtml();
+    if (head === "accounts") return accountsHtml();
     if (head === "booking" && route[2] === "edit") return editHtml(route[1]);
+    if (head === "booking" && route[2] === "audit") return auditHtml(route[1]);
     if (head === "booking") return detailHtml(route[1]);
     return listHtml();
   }
@@ -916,6 +1026,8 @@
     html += '<label class="check"><input type="checkbox" data-action="fail-next"' + (state.failNextMail ? " checked" : "") + "> 次のメール作成を失敗させる</label>";
     html += '<p>繰上げ判定と20時判定は、この画面で押したときだけ動きます。ブラウザーを閉じた定時処理は再現していません。本番の定時処理が完成したわけではありません。</p>';
     html += '<p><button type="button" class="btn ghost" data-action="run-promote">繰上げ判定を実行</button> <button type="button" class="btn ghost" data-action="run-taxi">20時判定を実行</button></p>';
+    html += '<p>操作履歴の保存期間は1年です。下のボタンは、この画面を開いているときのデモ実行です。ブラウザーを閉じた定期削除ではありません。</p>';
+    html += '<p><button type="button" class="btn ghost" data-action="purge-audit">保存期間の管理処理を実行</button></p>';
     var autos = S().autoLog();
     if (autos.length) {
       html += "<ul>";
@@ -993,16 +1105,44 @@
     ui.slotProblems = [];
     ui.kept = false;
     if (form.dataset.kind === "login") {
-      if (data.user === "oasis-demo" && data.pass === "oasis-demo") {
-        sessionStorage.setItem("oasis-staff", "1");
+      var logged = S().loginStaff(data.email, data.pass);
+      if (logged.ok) {
+        sessionStorage.removeItem("oasis-staff");
+        sessionStorage.setItem("oasis-staff-id", logged.staff.id);
         ui.notice = "";
         if (location.hash !== "#/staff") location.hash = "#/staff";
         else paint();
       } else {
-        ui.notice = "";
-        ui.notice = "デモ用のIDまたはパスワードが違います。";
+        ui.notice = logged.reason === "suspended" ? "このアカウントは停止されています。" : "メールアドレスまたはパスワードが違います。";
         paint();
       }
+      return true;
+    }
+    if (form.dataset.kind === "password") {
+      var reset = S().resetStaffPassword(data.email, data.pass);
+      ui.passwordDone = !!reset.ok;
+      ui.notice = reset.ok ? "" : (reset.reason === "short" ? "8文字以上にしてください。" : "対象のアカウントが見つからないか、停止されています。");
+      paint();
+      return true;
+    }
+    if (!sessionStaff()) { paint(); return true; }
+    if (form.dataset.kind === "audit") {
+      ui.audit = { from: data.from || "", to: data.to || "", actor: data.actor || "all", action: data.action || "", repNo: data.repNo || "" };
+      paint();
+      return true;
+    }
+    if (form.dataset.kind === "invite" || form.dataset.kind === "role") {
+      if (sessionStaff().role !== "admin") { ui.notice = "この操作は管理責任者だけが実行できます。"; paint(); return true; }
+      if (form.dataset.kind === "invite") {
+        var invited = S().inviteStaff({ name: data.name, email: data.email });
+        ui.demoPassword = invited.demoPassword || "";
+        ui.notice = invited.ok ? "招待しました。メールは送信していません。" : (invited.reason === "duplicate" ? "同じメールアドレスがあります。" : invited.reason === "invalid" ? "氏名と @example.com のメールアドレスが必要です。" : "招待できません。");
+      } else {
+        var changed = S().setStaffRole(form.dataset.id, data.role);
+        ui.notice = changed.ok ? "権限を変更しました。" : (changed.reason === "lastAdmin" ? "有効な管理責任者がいなくなるため、変更していません。" : "権限を変更できません。");
+        if (changed.ok && form.dataset.id === sessionStorage.getItem("oasis-staff-id") && data.role !== "admin") location.hash = "#/staff";
+      }
+      paint();
       return true;
     }
     if (form.dataset.kind === "new") {
@@ -1076,7 +1216,16 @@
     if (!node || !root || !root.contains(node)) return false;
     if (node.dataset.href) { location.hash = node.dataset.href; return true; }
     var action = node.dataset.action;
-    if (action === "logout") { sessionStorage.removeItem("oasis-staff"); ui.notice = ""; paint(); return true; }
+    if (action === "logout") {
+      if (sessionStaff()) S().logoutStaff();
+      sessionStorage.removeItem("oasis-staff-id");
+      sessionStorage.removeItem("oasis-staff");
+      ui.notice = "";
+      location.hash = "#/staff";
+      paint();
+      return true;
+    }
+    if (location.hash.indexOf("#/demo") !== 0 && !sessionStaff()) { paint(); return true; }
     if (action === "shift-day") {
       setStaffDate(S().addDays(staffDate(), Number(node.dataset.delta)));
       paint();
@@ -1155,6 +1304,23 @@
     if (action === "capacity-back") { ui.capDialog = false; ui.capAck = false; ui.capStale = false; paint(); return true; }
     if (action === "capacity-apply") return applyCapacity();
     if (action === "example") { global.OasisCustomer.fillExample(); return true; }
+    if (action === "suspend-back") { ui.suspendAsk = ""; paint(); return true; }
+    if (action === "suspend-ask") { ui.suspendAsk = node.dataset.id; paint(); return true; }
+    if (action === "suspend-staff" || action === "activate-staff") {
+      if (!sessionStaff() || sessionStaff().role !== "admin") { ui.notice = "この操作は管理責任者だけが実行できます。"; paint(); return true; }
+      var accountResult = action === "suspend-staff" ? S().suspendStaff(node.dataset.id) : S().activateStaff(node.dataset.id);
+      ui.suspendAsk = "";
+      ui.notice = accountResult.ok ? (action === "suspend-staff" ? "利用停止にしました。過去の履歴は残しています。" : "利用開始にしました。") : (accountResult.reason === "lastAdmin" ? "有効な管理責任者がいなくなるため、停止していません。" : "操作できません。");
+      paint();
+      return true;
+    }
+    if (action === "purge-audit") {
+      S().setActor({ type: "system", id: "", name: "システム" });
+      var purged = S().purgeAudit();
+      ui.notice = "保存期間の管理処理を実行しました。削除 " + purged.removed + " 件。予約とメールは残しています。ブラウザーを閉じた定期処理ではありません。";
+      paint();
+      return true;
+    }
     if (action === "run-promote") {
       var promoted = S().runPromotion();
       ui.notice = "繰上げ判定を実行しました。確定した件数は " + promoted.promoted.length + " 件です。画面内の手動実行です。";
@@ -1176,7 +1342,7 @@
     if (action === "alphard") {
       var assigned = S().assignAlphard(node.dataset.id, node.dataset.detail);
       ui.errors = assigned.ok ? [] : (assigned.errors || []);
-      ui.notice = assigned.ok ? "アルファード送迎手配済みにしました。通常枠は使っていません。" : "変更できません。";
+      ui.notice = assigned.ok ? "別車両での送迎を手配しました。通常枠は使っていません。" : "変更できません。";
       paint();
       return true;
     }
