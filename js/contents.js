@@ -143,7 +143,7 @@
     var html = "<h1>目次</h1>";
     html += "<p>送迎予約の内容は、この画面から確認します。要件を読んでからモックを操作し、例外は画面例で見ます。</p>";
     html += '<ol class="contents-order">';
-    html += '<li><a href="#/contents/req"><strong>要件定義書</strong></a><span>何を作るか。確定した業務と、画面の前提。</span></li>';
+    html += '<li><a href="#/contents/req"><strong>要件定義書</strong></a><span>何を作るか。確定した業務と、画面の前提。<a href="#/contents/req-v2">変更・追加要件（v2）</a></span></li>';
     html += '<li><a href="#/contents/screens"><strong>画面・通知・動作確認</strong></a><span>どの画面で、何を入力し、どの文言を出し、何を合格とするか。</span></li>';
     html += '<li><a href="#/"><strong>モック</strong></a><span>お客さま画面とスタッフ画面を、その場で操作する。</span></li>';
     html += '<li><a href="#/contents/irregular"><strong>イレギュラー時の画面例</strong></a><span>満枠、締切、待機、照合など、通常完了以外の画面。</span></li>';
@@ -215,7 +215,9 @@
     var docs = global.OasisDocs || { req: "", screens: "" };
     var html = "";
     if (page === "req") {
-      html = shell("req", '<article class="doc">' + renderMd(docs.req) + "</article>" + (docs.reqV2 ? '<article class="doc">' + renderMd(docs.reqV2, "v2-") + "</article>" : ""));
+      html = shell("req", '<p><a href="#/contents/req-v2">変更・追加要件（v2）</a></p><article class="doc">' + renderMd(docs.req) + "</article>");
+    } else if (page === "req-v2") {
+      html = shell("req", '<p><a href="#/contents/req">要件定義書</a></p><article class="doc">' + renderMd(docs.reqV2 || "", "v2-") + "</article>");
     } else if (page === "screens") {
       html = shell("screens", '<article class="doc">' + renderMd(docs.screens) + "</article>");
     } else if (page === "irregular") {
