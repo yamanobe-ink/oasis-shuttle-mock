@@ -32,7 +32,7 @@
   }
 
   function inline(value) {
-    var text = esc(value);
+    var text = esc(String(value || "").replace(/\\([\\`*_{}\[\]()#+\-.!|])/g, "$1"));
     text = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function (_, label, href) {
       var target = href;
       if (/01_要件定義書\.md/.test(href)) target = "#/contents/req";
@@ -49,13 +49,18 @@
     return text.replace(/\s+/g, "-").replace(/[.#。・、（）()]/g, "").toLowerCase();
   }
 
+  function tableRule(row) {
+    var cells = row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|");
+    return cells.length > 1 && cells.every(function (cell) { return /^\s*:?-{1,}:?\s*$/.test(cell); });
+  }
+
   function table(rows) {
-    var body = rows.filter(function (row) { return !/^\s*\|?\s*-{3,}/.test(row.replace(/\|/g, "|")); });
+    var body = rows.filter(function (row) { return !tableRule(row); });
     var html = '<div class="table-wrap"><table>';
     body.forEach(function (row, index) {
-      if (/^\s*\|?\s*:?-{3,}/.test(row)) return;
+      if (tableRule(row)) return;
       var cells = row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|");
-      if (cells.every(function (cell) { return /^\s*:?-{3,}:?\s*$/.test(cell); })) return;
+      if (cells.every(function (cell) { return /^\s*:?-{1,}:?\s*$/.test(cell); })) return;
       var tag = index === 0 ? "th" : "td";
       html += "<tr>" + cells.map(function (cell) { return "<" + tag + ">" + inline(cell.trim()) + "</" + tag + ">"; }).join("") + "</tr>";
     });
