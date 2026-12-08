@@ -501,6 +501,7 @@ form.panel { max-width: 980px; }
 .note-box { background: var(--warn-bg); border: 1px solid #ead7b2; border-radius: var(--radius); padding: 12px 14px; margin: 16px 0; }
 .note-box p { margin: 8px 0; }
 .doc { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 8px 22px 28px; }
+.doc + .doc { margin-top: 28px; }
 .doc .table-wrap { margin: 12px 0 18px; }
 .doc th, .doc td { border-bottom: 1px solid var(--line); padding: 8px 10px; vertical-align: top; text-align: left; }
 .doc th { background: var(--tint); }

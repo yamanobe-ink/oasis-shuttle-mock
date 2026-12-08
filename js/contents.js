@@ -62,7 +62,7 @@
     return html + "</table></div>";
   }
 
-  function renderMd(src) {
+  function renderMd(src, idPrefix) {
     var lines = String(src || "").replace(/\r\n/g, "\n").split("\n");
     var html = "";
     var i = 0;
@@ -73,7 +73,7 @@
       if (heading) {
         var level = heading[1].length;
         var text = heading[2].trim();
-        html += "<h" + level + ' id="' + esc(headingId(text)) + '">' + inline(text) + "</h" + level + ">";
+        html += "<h" + level + ' id="' + esc((idPrefix || "") + headingId(text)) + '">' + inline(text) + "</h" + level + ">";
         i += 1;
         continue;
       }
@@ -215,7 +215,7 @@
     var docs = global.OasisDocs || { req: "", screens: "" };
     var html = "";
     if (page === "req") {
-      html = shell("req", '<article class="doc">' + renderMd(docs.req) + "</article>");
+      html = shell("req", '<article class="doc">' + renderMd(docs.req) + "</article>" + (docs.reqV2 ? '<article class="doc">' + renderMd(docs.reqV2, "v2-") + "</article>" : ""));
     } else if (page === "screens") {
       html = shell("screens", '<article class="doc">' + renderMd(docs.screens) + "</article>");
     } else if (page === "irregular") {
