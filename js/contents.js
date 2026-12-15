@@ -217,10 +217,10 @@
   }
 
   function schedule() {
-    var src = "img/schedule.png?v=52";
+    var src = "img/schedule.png?v=53";
     var html = "<h1>スケジュール</h1>";
-    html += "<p>送迎予約システムの開発スケジュール案です。画面をクリックすると拡大します。</p>";
-    html += '<figure class="shot wide"><button type="button" class="shot-open" aria-label="開発スケジュール案を拡大" data-shot="' + esc(src) + '" data-alt="送迎予約システム 開発スケジュール案"><img src="' + esc(src) + '" alt="送迎予約システム 開発スケジュール案"></button></figure>';
+    html += "<p>オンラインチェックイン・送迎予約の開発スケジュール案です。公開目標は2月18日です。画面をクリックすると拡大します。</p>";
+    html += '<figure class="shot wide"><button type="button" class="shot-open" aria-label="開発スケジュール案を拡大" data-shot="' + esc(src) + '" data-alt="オアシスレンタカー オンラインチェックイン・送迎予約 開発スケジュール案"><img src="' + esc(src) + '" alt="オアシスレンタカー オンラインチェックイン・送迎予約 開発スケジュール案"></button></figure>';
     return shell("schedule", html);
   }
 
