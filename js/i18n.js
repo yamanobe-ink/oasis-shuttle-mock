@@ -46,7 +46,65 @@
     placeAirport: "那覇空港",
     placeAkamine: "モノレール赤嶺駅",
     vehicles: "送迎車の利用台数",
-    vehiclesHint: "2台のときは、車ごとに日時・場所・人数・便を指定できます。同じ時刻ならその枠を2台分、別の時刻ならそれぞれ1台分を使います。両方を確保できたときだけ確定します。",
+    vehiclesHint: "人数から台数を判定します。1〜9名は1台、10〜18名は2台です。2台は同じ時刻に空きが2台分あるときだけ確定します。",
+    carsJudged: "この人数の送迎車は{n}台です。同じ時刻に{n}台分の空きがあるときだけ確定します。",
+    shuttleCar: "送迎車{n}",
+    paxConsult: "19名以上は、この画面では確定できません。店舗へご相談ください。",
+    oneRentalNote: "レンタカー1台のご予約で送迎が10名以上のとき、1台へ確定する画面は未確定です。このモックは10〜18名を2台として仮判定し、9名を超えて1台には確定しません。",
+    checkinEntry: "オンラインチェックイン・送迎予約はこちら",
+    checkinTitle: "オンラインチェックイン",
+    checkinFormYes: "レンタカーの予約確認メールに記載されている受付番号と、ご予約者さまの情報を入力してください。",
+    checkinFormNo: "レンタカーの予約確認メールに記載されている受付番号と、ご予約者さまの氏名、メールアドレスを入力してください。",
+    checkinRepNo: "レンタカーの受付番号",
+    checkinExtraTitle: "複数のレンタカー予約をまとめて送迎予約する方へ",
+    checkinExtraBody: "ご家族やご友人など、別々にレンタカーをご予約された方と同じ日時・場所で送迎を利用する場合は、ほかの予約の受付番号を追加してください。",
+    checkinExtraNote: "同じレンタカーに乗車される方の追加は不要です。",
+    checkinExtraAdd: "＋ ほかの予約の受付番号を追加する",
+    checkinExtraMore: "＋ さらに受付番号を追加する",
+    checkinExtraLabel: "追加の受付番号",
+    checkinProceed: "チェックインを完了して送迎予約へ進む",
+    checkinFinish: "チェックインを完了する",
+    checkinConsent: "チェックインの注意事項を確認し、同意します。",
+    checkinBridge: "那覇空港またはモノレール赤嶺駅と店舗の間を送迎しています。必要であればご利用ください。",
+    checkinAsk: "送迎予約を希望しますか",
+    checkinNo: "送迎予約を希望しない",
+    checkinYes: "送迎予約を希望する",
+    checkinNext: "必要情報へ",
+    checkinSave: "保存する",
+    checkinSaved: "送迎を使わないチェックインを保存しました。送迎の取消では、この完了は消えません。",
+    checkinDoneTitle: "オンラインチェックイン完了",
+    checkinDoneLead: "オンラインチェックインが完了しています。",
+    procedureTitle: "お手続き内容",
+    guestName: "ご予約者氏名",
+    checkinWord: "チェックイン",
+    checkinStateDone: "完了",
+    shuttleService: "送迎サービス",
+    shuttleUnused: "利用しない",
+    shuttleUnusedLead: "送迎は利用していません。",
+    shuttleAbout: "送迎サービスについて",
+    shuttleLater: "送迎をご希望の場合は、後からお申し込みいただけます。",
+    bookShuttle: "送迎を予約する",
+    bookChoose: "予約する送迎を選んでください。",
+    bookPickup: "貸出時の送迎を予約する",
+    bookReturn: "返却時の送迎を予約する",
+    checkinNotesLink: "チェックイン時の注意事項を確認する",
+    checkinMailOffer: "送迎をご希望の場合は、受付期限内であれば次のリンクからお申し込みいただけます。",
+    checkinMailNotes: "チェックイン時の注意事項は、次のページで確認できます。",
+    checkinVersion: "文面版",
+    checkinUrlUnknown: "貸渡約款本体のURLは、提供PDFの文字からは確認できません。店舗での貸渡証への署名を省略できるとは案内しません。",
+    resizeLead: "送迎を取り消す操作とは別です。レンタカーの予約自体は変更しません。",
+    resizeReview: "確認する",
+    resizeApply: "この内容で変更する",
+    resizePast: "時刻を過ぎているため変更できません。",
+    resizeAction: "団体の人数変更",
+    resizeIncrease: "締切後の増員・増車は、この画面では変更できません。店舗へご相談ください。",
+    resizeAlphard: "別車両で手配済みの送迎は、この画面では変更できません。店舗へご相談ください。",
+    pastShuttle: "送迎時刻を過ぎた分は変更できません。",
+    staffReason: "締切後の登録・日時変更には、内部用の対応理由が必要です。",
+    newRepRequired: "残る受付番号から、新しい代表番号を選んでください。",
+    newRepContact: "新しい代表者の氏名、メール、電話を確認してください。",
+    resizeNumber: "選択した受付番号は、この予約にありません。",
+    resizeSlot: "増やす台数の空きがありません。変更は保存していません。",
     vehicle1: "1台（定員9名）",
     vehicle2: "2台（1台あたり定員9名）",
     pax: "利用人数（子どもを含む）",
@@ -84,7 +142,7 @@
     confirmLead: "内容をご確認のうえ、予約を確定してください。",
     submit: "この内容で予約を確定",
     submitNote: "確定すると、その場で予約が成立します。メールの返信をお待ちいただく必要はありません。",
-    noticesTitle: "注意事項",
+    noticesTitle: "送迎予約に関する注意事項",
     notice1: "道路状況により、送迎の時刻が前後する場合があります。",
     notice2: "お迎え時刻は飛行機の到着時刻とは別です。荷物の受け取りや入国手続きの時間も考慮して選んでください。",
     notice3: "送迎は、レンタカーの貸出当日と返却当日のみです。",
@@ -100,6 +158,11 @@
     noticeTaxiLink: "タクシー利用の案内",
     notesTitle: "ご予約の前に",
     notesLead: "注意事項をご確認ください。同意いただくと、入力へ進みます。",
+    shuttleFromHere: "ここからは送迎予約です",
+    shuttleFromHereLead: "オンラインチェックインは完了しています。ここからは、那覇空港またはモノレール赤嶺駅と店舗の間の送迎を予約します。下の送迎予約に関する注意事項をご確認ください。",
+    shuttleConsent: "送迎予約に関する注意事項を確認し、同意します",
+    shuttleNotesNext: "送迎予約の入力へ進む",
+    stepShuttleNotes: "送迎注意",
     notesNext: "入力へ進む",
     agreedNote: "注意事項への同意を確認しています。",
     reviewNotes: "注意事項を見る",
@@ -223,6 +286,8 @@
     pastRentalHint: "返却だけを予約する場合は、すでに貸出済みの日付も選べます。",
     addLangNote: "この画面で選んでいる言語で、追加の案内を作ります。",
     consentRequired: "注意事項への同意が必要です。",
+    checkinRequired: "オンラインチェックインの完了が必要です。",
+    checkinUsed: "このチェックインでは、すでに送迎の登録があります。完了メールのリンクから確認してください。",
     sideNotOpen: "この送迎は、いまの状態では予約できません。",
     nothingToCancel: "取り消す送迎がありません。",
     summaryError: "入力内容をご確認ください。"
@@ -273,7 +338,65 @@
     placeAirport: "Naha Airport",
     placeAkamine: "Akamine Station",
     vehicles: "Number of shuttle vehicles",
-    vehiclesHint: "For two vehicles, set the date, place, party, and flight for each one. The same time uses two openings. Different times use one each. Both must be available or neither is confirmed.",
+    vehiclesHint: "The number of vehicles follows the party size. 1–9 people use 1 vehicle. 10–18 use 2, and both must be free at the same time.",
+    carsJudged: "This party uses {n} shuttle vehicle(s). Both must be free at the same time when 2 are needed.",
+    shuttleCar: "Shuttle {n}",
+    paxConsult: "Parties of 19 or more cannot be confirmed here. Please contact the shop.",
+    oneRentalNote: "How to confirm 10 or more shuttle passengers on a single rental car is not decided. This mock provisionally uses 2 vehicles for 10–18 people and does not confirm more than 9 people on 1 vehicle.",
+    checkinEntry: "Online check-in and shuttle booking",
+    checkinTitle: "Online check-in",
+    checkinFormYes: "Enter the reservation number from your rental confirmation email, and the guest’s details.",
+    checkinFormNo: "Enter the reservation number from your rental confirmation email, plus the guest’s name and email.",
+    checkinRepNo: "Rental reservation number",
+    checkinExtraTitle: "Combining several rental reservations into one shuttle",
+    checkinExtraBody: "If family or friends made separate rental reservations and will use the shuttle at the same time and place, add the other reservation numbers.",
+    checkinExtraNote: "Do not add people who are riding in the same rental car.",
+    checkinExtraAdd: "+ Add another reservation number",
+    checkinExtraMore: "+ Add another number",
+    checkinExtraLabel: "Additional reservation number",
+    checkinProceed: "Finish check-in and continue to the shuttle booking",
+    checkinFinish: "Finish check-in",
+    checkinConsent: "I have read the check-in notes and agree.",
+    checkinBridge: "We provide a shuttle between Naha Airport or Akamine Station and the shop. Please use it if you need one.",
+    checkinAsk: "Would you like to book a shuttle?",
+    checkinNo: "I do not need a shuttle",
+    checkinYes: "Book a shuttle",
+    checkinNext: "Continue",
+    checkinSave: "Save",
+    checkinSaved: "Check-in without a shuttle is saved. Cancelling a shuttle does not undo this.",
+    checkinDoneTitle: "Online check-in complete",
+    checkinDoneLead: "Online check-in is complete.",
+    procedureTitle: "Your procedure",
+    guestName: "Guest name",
+    checkinWord: "Check-in",
+    checkinStateDone: "Complete",
+    shuttleService: "Shuttle",
+    shuttleUnused: "Not used",
+    shuttleUnusedLead: "A shuttle is not being used.",
+    shuttleAbout: "About the shuttle",
+    shuttleLater: "You can request a shuttle later.",
+    bookShuttle: "Book a shuttle",
+    bookChoose: "Choose which shuttle to book.",
+    bookPickup: "Book the pickup shuttle",
+    bookReturn: "Book the return shuttle",
+    checkinNotesLink: "Review the check-in notes",
+    checkinMailOffer: "If you want a shuttle, use the next link while the booking period is open.",
+    checkinMailNotes: "The check-in notes are on the next page.",
+    checkinVersion: "Text version",
+    checkinUrlUnknown: "The rental-terms URL is not in the supplied PDF text. This page does not say a store signature can be skipped.",
+    resizeLead: "This is separate from cancelling a shuttle. It does not change the rental-car reservation.",
+    resizeReview: "Review",
+    resizeApply: "Save this change",
+    resizePast: "This time has passed, so it cannot be changed.",
+    resizeAction: "Change the group size",
+    resizeIncrease: "After the deadline, more people or vehicles cannot be changed here. Please contact the shop.",
+    resizeAlphard: "An other-vehicle arrangement cannot be changed here. Please contact the shop.",
+    pastShuttle: "A shuttle time that has already passed cannot be changed.",
+    staffReason: "After the deadline, a reason is required for a new or moved future shuttle.",
+    newRepRequired: "Choose a new representative from the numbers that remain.",
+    newRepContact: "Check the new representative's name, email, and phone.",
+    resizeNumber: "That number is not on this booking.",
+    resizeSlot: "There is not enough room for another vehicle. Nothing was saved.",
     vehicle1: "1 vehicle (up to 9 people)",
     vehicle2: "2 vehicles (9 people each)",
     pax: "Number of people, including children",
@@ -311,7 +434,7 @@
     confirmLead: "Please check the details, then confirm the booking.",
     submit: "Confirm this booking",
     submitNote: "The booking is confirmed as soon as you submit it. You do not need to wait for an email reply.",
-    noticesTitle: "Please note",
+    noticesTitle: "Shuttle booking notes",
     notice1: "Traffic may move the transfer earlier or later.",
     notice2: "The pickup time is separate from the flight arrival. Allow time for baggage claim and entry procedures.",
     notice3: "Transfers are available only on the rental start date and the rental return date.",
@@ -326,6 +449,11 @@
     noticeTaxi: "If we cannot provide the shuttle because the time is full, we may subsidize a taxi only for a direct ride between Naha Airport and the shop, up to 1,500 yen per booking regardless of party size. Bring the receipt on the way to the shop. On the way to the airport, the shop refunds 1,500 yen. No stops. You arrange the taxi. Akamine is not covered. A missed confirmed shuttle is at your own cost.",
     noticeTaxiLink: "Taxi information",
     notesTitle: "Before you book",
+    shuttleFromHere: "From here, this is the shuttle booking",
+    shuttleFromHereLead: "Online check-in is complete. From here, you book the shuttle between Naha Airport or Akamine Station and the shop. Please read the shuttle booking notes below.",
+    shuttleConsent: "I have read the shuttle booking notes and agree.",
+    shuttleNotesNext: "Continue to the shuttle booking",
+    stepShuttleNotes: "Shuttle",
     notesLead: "Please read the notes. After you agree, you can continue to the form.",
     notesNext: "Continue to the form",
     agreedNote: "Your agreement to the notes is on record.",
@@ -448,6 +576,8 @@
     pastRentalHint: "If you are booking only the return, a rental start date in the past can be selected.",
     addLangNote: "The additional notice uses the language selected on this screen.",
     consentRequired: "Please agree to the notes before confirming.",
+    checkinRequired: "Complete the online check-in before booking a transfer.",
+    checkinUsed: "This check-in already has a transfer registration. Open it from the completion message.",
     sideNotOpen: "This transfer cannot be booked in its current state.",
     nothingToCancel: "There is no transfer to cancel.",
     summaryError: "Please check the details."
@@ -498,7 +628,65 @@
     placeAirport: "那霸機場",
     placeAkamine: "單軌赤嶺站",
     vehicles: "接送車使用台數",
-    vehiclesHint: "2台時，每台可指定不同的時間、地點、人數和航班。同一時間用掉2個名額，不同時間各用1個。兩個名額都能確保時才會確定。",
+    vehiclesHint: "台數依人數判定。1–9人為1台，10–18人為2台。2台必須在同一時間都有空位才會確定。",
+    carsJudged: "這個人數使用{n}台接送車。需要2台時，必須同一時間都有空位。",
+    shuttleCar: "接送車{n}",
+    paxConsult: "19人以上無法在此畫面確定，請聯絡門市。",
+    oneRentalNote: "一台租車而接送10人以上時如何確定，尚未決定。此試用畫面將10至18人暫定為2台，不會把超過9人確定在1台。",
+    checkinEntry: "線上報到・接送預約由此進入",
+    checkinTitle: "線上報到",
+    checkinFormYes: "請輸入租車預約確認郵件中的受理編號，以及預約人的資料。",
+    checkinFormNo: "請輸入租車預約確認郵件中的受理編號，以及預約人的姓名與電子郵件。",
+    checkinRepNo: "租車受理編號",
+    checkinExtraTitle: "若要將多筆租車預約一起安排接送",
+    checkinExtraBody: "若家人或朋友分別預約了租車，並要在相同時間與地點使用接送，請追加其他預約的受理編號。",
+    checkinExtraNote: "乘坐同一輛租車的人不必追加。",
+    checkinExtraAdd: "＋ 追加其他預約的受理編號",
+    checkinExtraMore: "＋ 再追加受理編號",
+    checkinExtraLabel: "追加的受理編號",
+    checkinProceed: "完成報到並前往接送預約",
+    checkinFinish: "完成報到",
+    checkinConsent: "我已確認報到注意事項並同意。",
+    checkinBridge: "我們提供那霸機場或單軌赤嶺站與門市之間的接送。如有需要，歡迎利用。",
+    checkinAsk: "需要預約接送嗎？",
+    checkinNo: "不需要接送",
+    checkinYes: "預約接送",
+    checkinNext: "前往必要資訊",
+    checkinSave: "儲存",
+    checkinSaved: "已儲存不使用接送的報到。取消接送不會清除這項完成記錄。",
+    checkinDoneTitle: "線上報到完成",
+    checkinDoneLead: "線上報到已完成。",
+    procedureTitle: "手續內容",
+    guestName: "預約人姓名",
+    checkinWord: "報到",
+    checkinStateDone: "完成",
+    shuttleService: "接送服務",
+    shuttleUnused: "不使用",
+    shuttleUnusedLead: "未使用接送。",
+    shuttleAbout: "關於接送服務",
+    shuttleLater: "若需要接送，可以稍後再申請。",
+    bookShuttle: "預約接送",
+    bookChoose: "請選擇要預約的接送。",
+    bookPickup: "預約取車時的接送",
+    bookReturn: "預約還車時的接送",
+    checkinNotesLink: "確認報到時的注意事項",
+    checkinMailOffer: "若需要接送，請在受理期限內使用下一個連結申請。",
+    checkinMailNotes: "報到時的注意事項可在下一頁確認。",
+    checkinVersion: "文面版本",
+    checkinUrlUnknown: "提供的PDF文字中沒有租車契約條款的網址。本頁不會寫成可以省略店內簽名。",
+    resizeLead: "這與取消接送是不同的操作。不會變更租車預約本身。",
+    resizeReview: "確認",
+    resizeApply: "以此內容變更",
+    resizePast: "時間已過，無法變更。",
+    resizeAction: "變更團體人數",
+    resizeIncrease: "截止後不能在此增加人數或台數，請聯絡門市。",
+    resizeAlphard: "已安排其他車輛的接送不能在此變更，請聯絡門市。",
+    pastShuttle: "已過接送時間的內容不能變更。",
+    staffReason: "截止後的登錄或改時間需要填寫內部理由。",
+    newRepRequired: "請從剩下的受理編號選擇新的代表。",
+    newRepContact: "請確認新代表的姓名、電子郵件和電話。",
+    resizeNumber: "這個受理編號不在這筆預約中。",
+    resizeSlot: "沒有足夠空位可增加台數。尚未儲存。",
     vehicle1: "1台（最多9人）",
     vehicle2: "2台（每台最多9人）",
     pax: "乘車人數（含兒童）",
@@ -536,7 +724,7 @@
     confirmLead: "請確認內容後，完成預約。",
     submit: "以此內容確定預約",
     submitNote: "送出後預約立即成立，不必等待回信。",
-    noticesTitle: "注意事項",
+    noticesTitle: "接送預約的注意事項",
     notice1: "因路況，接送時間可能提早或延後。",
     notice2: "迎接時刻與飛機抵達時刻不同。請把領取行李與入境手續的時間考慮進去。",
     notice3: "接送只限租車取車當日與還車當日。",
@@ -552,6 +740,11 @@
     noticeTaxiLink: "計程車利用說明",
     notesTitle: "預約之前",
     notesLead: "請先確認注意事項。同意後即可前往填寫。",
+    shuttleFromHere: "這裡開始是接送預約",
+    shuttleFromHereLead: "線上報到已完成。這裡開始預約那霸機場或單軌赤嶺站與門市之間的接送。請確認下方的接送預約注意事項。",
+    shuttleConsent: "我已確認並同意接送預約的注意事項",
+    shuttleNotesNext: "前往接送預約的填寫",
+    stepShuttleNotes: "接送注意",
     notesNext: "前往填寫",
     agreedNote: "已確認您同意注意事項。",
     reviewNotes: "查看注意事項",
@@ -673,6 +866,8 @@
     pastRentalHint: "只預約還車時，可以選擇已經過去的取車日。",
     addLangNote: "追加通知會使用這個畫面所選的語言。",
     consentRequired: "需要同意注意事項才能確定。",
+    checkinRequired: "請先完成線上入住，再預約接送。",
+    checkinUsed: "此入住已有接送登記。請由完成通知中的連結確認。",
     sideNotOpen: "以目前的狀態無法預約這段接送。",
     nothingToCancel: "沒有可取消的接送。",
     summaryError: "請確認輸入內容。"
@@ -723,7 +918,65 @@
     placeAirport: "나하공항",
     placeAkamine: "모노레일 아카미네역",
     vehicles: "송영차 이용 대수",
-    vehiclesHint: "2대는 차량마다 일시, 장소, 인원, 편명을 지정할 수 있습니다. 같은 시각이면 2대분, 다른 시각이면 각각 1대분입니다. 둘 다 확보될 때만 확정합니다.",
+    vehiclesHint: "대수는 인원으로 정합니다. 1–9명은 1대, 10–18명은 2대입니다. 2대는 같은 시각에 둘 다 비어야 확정됩니다.",
+    carsJudged: "이 인원은 송영차 {n}대입니다. 2대가 필요하면 같은 시각에 둘 다 비어야 합니다.",
+    shuttleCar: "송영차{n}",
+    paxConsult: "19명 이상은 이 화면에서 확정할 수 없습니다. 매장에 문의해 주세요.",
+    oneRentalNote: "렌터카 1대에 송영 10명 이상을 어떻게 확정할지는 정해지지 않았습니다. 이 화면은 10–18명을 2대로 임시 판정하며, 9명을 넘는 인원을 1대에 확정하지 않습니다.",
+    checkinEntry: "온라인 체크인・송영 예약",
+    checkinTitle: "온라인 체크인",
+    checkinFormYes: "렌터카 예약 확인 메일에 적힌 접수번호와 예약자 정보를 입력해 주세요.",
+    checkinFormNo: "렌터카 예약 확인 메일에 적힌 접수번호와 예약자 이름, 이메일을 입력해 주세요.",
+    checkinRepNo: "렌터카 접수번호",
+    checkinExtraTitle: "여러 렌터카 예약을 함께 송영 예약하는 분께",
+    checkinExtraBody: "가족이나 친구 등 따로 렌터카를 예약하신 분과 같은 일시·장소에서 송영을 이용하실 때는, 다른 예약의 접수번호를 추가해 주세요.",
+    checkinExtraNote: "같은 렌터카에 타시는 분의 추가는 필요 없습니다.",
+    checkinExtraAdd: "+ 다른 예약의 접수번호 추가",
+    checkinExtraMore: "+ 접수번호를 더 추가",
+    checkinExtraLabel: "추가 접수번호",
+    checkinProceed: "체크인을 완료하고 송영 예약으로 진행",
+    checkinFinish: "체크인 완료",
+    checkinConsent: "체크인 안내를 확인하고 동의합니다.",
+    checkinBridge: "나하공항 또는 모노레일 아카미네역과 매장 사이를 송영합니다. 필요하시면 이용해 주세요.",
+    checkinAsk: "송영 예약을 원하시나요?",
+    checkinNo: "송영은 필요 없습니다",
+    checkinYes: "송영을 예약합니다",
+    checkinNext: "필요 정보로",
+    checkinSave: "저장",
+    checkinSaved: "송영 없이 체크인을 저장했습니다. 송영을 취소해도 이 완료는 지워지지 않습니다.",
+    checkinDoneTitle: "온라인 체크인 완료",
+    checkinDoneLead: "온라인 체크인이 완료되었습니다.",
+    procedureTitle: "절차 내용",
+    guestName: "예약자 이름",
+    checkinWord: "체크인",
+    checkinStateDone: "완료",
+    shuttleService: "송영 서비스",
+    shuttleUnused: "이용하지 않음",
+    shuttleUnusedLead: "송영은 이용하지 않습니다.",
+    shuttleAbout: "송영 서비스 안내",
+    shuttleLater: "송영을 원하시면 나중에 신청할 수 있습니다.",
+    bookShuttle: "송영 예약",
+    bookChoose: "예약할 송영을 선택하세요.",
+    bookPickup: "대여 시 송영 예약",
+    bookReturn: "반납 시 송영 예약",
+    checkinNotesLink: "체크인 시 주의사항 확인",
+    checkinMailOffer: "송영을 원하시면 접수 기한 안에 다음 링크에서 신청할 수 있습니다.",
+    checkinMailNotes: "체크인 시 주의사항은 다음 페이지에서 확인할 수 있습니다.",
+    checkinVersion: "문구 버전",
+    checkinUrlUnknown: "제공 PDF 문자에서는 대여약관 URL을 확인할 수 없습니다. 매장 서명을 생략할 수 있다고 안내하지 않습니다.",
+    resizeLead: "송영 취소와는 별도입니다. 렌터카 예약 자체는 바꾸지 않습니다.",
+    resizeReview: "확인",
+    resizeApply: "이 내용으로 변경",
+    resizePast: "시각이 지나 변경할 수 없습니다.",
+    resizeAction: "단체 인원 변경",
+    resizeIncrease: "마감 후에는 인원이나 대수를 늘릴 수 없습니다. 매장에 문의해 주세요.",
+    resizeAlphard: "다른 차량으로 배차된 송영은 이 화면에서 바꿀 수 없습니다.",
+    pastShuttle: "송영 시각이 지난 내용은 변경할 수 없습니다.",
+    staffReason: "마감 후 등록이나 시각 변경에는 내부용 이유가 필요합니다.",
+    newRepRequired: "남는 접수번호에서 새 대표를 선택해 주세요.",
+    newRepContact: "새 대표의 이름, 메일, 전화를 확인해 주세요.",
+    resizeNumber: "선택한 접수번호가 이 예약에 없습니다.",
+    resizeSlot: "대수를 늘릴 빈자리가 없습니다. 저장하지 않았습니다.",
     vehicle1: "1대(정원 9명)",
     vehicle2: "2대(1대당 정원 9명)",
     pax: "이용 인원(어린이 포함)",
@@ -761,7 +1014,7 @@
     confirmLead: "내용을 확인한 뒤 예약을 확정하세요.",
     submit: "이 내용으로 예약 확정",
     submitNote: "확정하면 그 자리에서 예약이 성립합니다. 메일 회신을 기다리지 않으셔도 됩니다.",
-    noticesTitle: "유의사항",
+    noticesTitle: "송영 예약 유의사항",
     notice1: "도로 상황에 따라 송영 시각이 앞당겨지거나 늦어질 수 있습니다.",
     notice2: "마중 시각은 비행기 도착 시각과 다릅니다. 수하물 찾기와 입국 절차 시간도 고려하세요.",
     notice3: "송영은 렌터카 대여 당일과 반납 당일만 가능합니다.",
@@ -777,6 +1030,11 @@
     noticeTaxiLink: "택시 이용 안내",
     notesTitle: "예약 전에",
     notesLead: "유의사항을 확인해 주세요. 동의하시면 입력으로 이동합니다.",
+    shuttleFromHere: "여기서부터는 송영 예약입니다",
+    shuttleFromHereLead: "온라인 체크인이 완료되었습니다. 여기서부터는 나하공항 또는 모노레일 아카미네역과 매장 사이의 송영을 예약합니다. 아래의 송영 예약 유의사항을 확인해 주세요.",
+    shuttleConsent: "송영 예약 유의사항을 확인하고 동의합니다",
+    shuttleNotesNext: "송영 예약 입력으로",
+    stepShuttleNotes: "송영 주의",
     notesNext: "입력으로 이동",
     agreedNote: "유의사항 동의를 확인했습니다.",
     reviewNotes: "유의사항 보기",
@@ -898,6 +1156,8 @@
     pastRentalHint: "반납만 예약하는 경우에는 이미 지난 대여일도 선택할 수 있습니다.",
     addLangNote: "추가 안내는 이 화면에서 선택한 언어로 만듭니다.",
     consentRequired: "유의사항에 동의해야 확정할 수 있습니다.",
+    checkinRequired: "온라인 체크인을 완료한 뒤 송영을 예약해 주세요.",
+    checkinUsed: "이 체크인에는 이미 송영 등록이 있습니다. 완료 안내의 링크에서 확인해 주세요.",
     sideNotOpen: "현재 상태에서는 이 송영을 예약할 수 없습니다.",
     nothingToCancel: "취소할 송영이 없습니다.",
     summaryError: "입력 내용을 확인해 주세요."
@@ -978,9 +1238,18 @@
     var title = t(lang, side === "pickup" ? "sidePickup" : "sideReturn");
     var lines = ["■ " + title + "：" + statusName(lang, leg.status, role)];
     if (leg.details && leg.details.length) {
-      leg.details.forEach(function (detail, index) {
-        lines = lines.concat(detailLines(lang, side, detail, index, role));
+      var active = leg.details.filter(function (detail) { return detail.status !== "cancelled"; });
+      var head = active[0] || leg.details[0];
+      if (head.date && head.time) lines.push(formatYmd(lang, head.date) + " " + head.time);
+      if (head.place) lines.push((side === "pickup" ? t(lang, "placePickup") : t(lang, "placeReturn")) + "：" + placeName(lang, head.place));
+      var cars = active.map(function (detail) {
+        return detail.carNo ? t(lang, "shuttleCar", { n: detail.carNo }) : statusName(lang, detail.status, role);
       });
+      if (cars.length) lines.push(cars.join(" / "));
+      if (leg.pax != null) lines.push(t(lang, "people", { n: leg.pax }));
+      if (leg.luggage != null) lines.push(t(lang, "luggageCount", { n: leg.luggage }));
+      if (side === "return" && head.time && head.status !== "cancelled") lines.push(t(lang, "returnVisitTime", { time: head.time, arrive: minus10(head.time) }));
+      if (head.flightNo) lines.push(t(lang, "flightLabel") + "：" + head.flightNo + " / " + formatYmd(lang, head.flightDate) + " " + head.flightTime);
       return lines.join("\n");
     }
     if (leg.status === "booked" || (leg.status === "cancelled" && leg.time)) {
@@ -1105,6 +1374,14 @@
         : lang === "ko"
           ? "전날 20:00가 지나 택시 안내를 보냅니다. 대기는 계속됩니다."
           : "前日20:00を過ぎたため、タクシー利用案内をお送りします。キャンセル待ちは継続します。";
+    if (opts.kind === "resize") return opts.note || (lang === "en" ? "The group size was changed." : "団体の人数を変更しました。");
+    if (opts.kind === "checkin") return lang === "en"
+      ? "Check-in is complete. A shuttle was not requested."
+      : lang === "zh-Hant"
+        ? "已完成報到。未申請接送。"
+        : lang === "ko"
+          ? "체크인이 완료되었습니다. 송영은 신청하지 않았습니다."
+          : "チェックインが完了しました。送迎は申し込んでいません。";
     if (opts.kind === "staff") return lang === "en"
       ? "The shop updated this booking."
       : lang === "zh-Hant"
@@ -1128,6 +1405,8 @@
       add: { ja: "送迎予約の追加", en: "Transfer added", "zh-Hant": "接送預約追加", ko: "송영 예약 추가" },
       rebook: { ja: "送迎の再予約", en: "Transfer booked again", "zh-Hant": "接送重新預約", ko: "송영 재예약" },
       staff: { ja: "送迎予約の変更", en: "Transfer updated", "zh-Hant": "接送預約變更", ko: "송영 예약 변경" },
+      resize: { ja: "団体の人数変更", en: "Group size changed", "zh-Hant": "團體人數變更", ko: "단체 인원 변경" },
+      checkin: { ja: "チェックイン完了", en: "Check-in complete", "zh-Hant": "報到完成", ko: "체크인 완료" },
       wait: { ja: "キャンセル待ちの受付", en: "Waitlist request", "zh-Hant": "候補受理", ko: "대기 접수" },
       promote: { ja: "キャンセル待ちの繰上げ", en: "Waitlist moved up", "zh-Hant": "候補遞補", ko: "대기 승격" },
       alphard: { ja: "別車両での送迎手配", en: "Other-vehicle shuttle", "zh-Hant": "其他車輛接送安排", ko: "다른 차량 송영 배차" },
@@ -1136,7 +1415,42 @@
     return "【オアシスレンタカー】" + (what[lang] || what.ja);
   }
 
+  function checkinMail(booking, opts, role) {
+    var lang = role === "shop" ? "ja" : (booking.lang || "ja");
+    var lines = [];
+    if (role === "shop") {
+      lines.push("オアシスレンタカー 店舗用の案内");
+      lines.push("");
+      lines.push(eventLine("ja", booking, opts));
+      lines.push(t("ja", "repNo") + "：" + booking.repNo);
+      lines.push(t("ja", "guestName") + "：" + booking.name);
+      lines.push("メール：" + booking.email);
+      lines.push(t("ja", "shuttleService") + "：" + t("ja", "shuttleUnused"));
+      lines.push("お客さまの確認リンク");
+      lines.push("#/r/" + booking.token);
+      lines.push("管理画面");
+      lines.push("#/staff/booking/" + booking.id);
+    } else {
+      var greet = lang === "en" ? "Dear " + booking.name + "," : lang === "ko" ? booking.name + " 님" : booking.name + " 様";
+      lines.push(greet);
+      lines.push("");
+      lines.push(eventLine(lang, booking, opts));
+      lines.push("");
+      lines.push(t(lang, "repNo") + "：" + booking.repNo);
+      lines.push(t(lang, "guestName") + "：" + booking.name);
+      lines.push(t(lang, "checkinWord") + "：" + t(lang, "checkinStateDone"));
+      lines.push(t(lang, "shuttleService") + "：" + t(lang, "shuttleUnused"));
+      lines.push("");
+      lines.push(t(lang, "checkinMailOffer"));
+      lines.push("#/r/" + booking.token);
+      lines.push(t(lang, "checkinMailNotes"));
+      lines.push("#/checkin");
+    }
+    return { subject: subjectFor(lang, opts), body: lines.join("\n") };
+  }
+
   function buildMail(booking, opts, role) {
+    if (opts && opts.kind === "checkin") return checkinMail(booking, opts, role);
     var lang = role === "shop" ? "ja" : (booking.lang || "ja");
     var companions = (booking.companionNos || []).filter(Boolean);
     var lines = [];

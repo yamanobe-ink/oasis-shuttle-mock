@@ -52,11 +52,11 @@
     cur[bits[bits.length - 1]] = value;
   }
   function banner() {
-    return '<div class="mock-banner"><span>操作確認用モック／実際の予約・メール送信は行われません</span><a href="#/contents">目次</a><a href="#/demo">' + esc(t("reviewLink")) + "</a></div>";
+    return '<div class="mock-banner"><span>操作確認用モック／実際の予約・メール送信は行われません</span><a href="#/checkin">' + esc(t("checkinEntry")) + '</a><a href="#/contents">目次</a><a href="#/demo">' + esc(t("reviewLink")) + "</a></div>";
   }
   function header() {
     var langs = [["ja", "日本語"], ["en", "English"], ["zh-Hant", "繁體中文"], ["ko", "한국어"]];
-    return '<header class="site-head"><a class="brand" href="#/" data-action="restart"><span class="brand-kicker">Rent a car</span><span class="brand-name">Oasis</span></a><nav class="langs">' +
+    return '<header class="site-head"><a class="brand" href="#/" data-action="restart"><span class="brand-name">Oasis</span></a><nav class="langs">' +
       langs.map(function (item) {
         return '<button type="button" class="lang' + (lang() === item[0] ? " active" : "") + '" data-action="lang" data-lang="' + item[0] + '">' + item[1] + "</button>";
       }).join("") + "</nav></header>";
@@ -64,10 +64,12 @@
   function steps(current) {
     var items = ["notes", "info", "when", "confirm", "done"];
     var labels = ["stepNotes", "stepInfo", "stepWhen", "stepConfirm", "stepDone"];
+    var fromCheckin = !!draft().checkinId;
     var index = items.indexOf(current);
     return '<ol class="steps">' + items.map(function (item, i) {
       var cls = i < index ? "done" : i === index ? "current" : "";
-      return '<li class="step ' + cls + '"><span class="n">' + (i < index ? "✓" : i + 1) + "</span>" + esc(t(labels[i])) + "</li>";
+      var label = item === "notes" && fromCheckin ? t("stepShuttleNotes") : t(labels[i]);
+      return '<li class="step ' + cls + '"><span class="n">' + (i < index ? "✓" : i + 1) + "</span>" + esc(label) + "</li>";
     }).join("") + "</ol>";
   }
   function label(text, required, id) {
@@ -162,7 +164,7 @@
       lang: lang(), repNo: d.repNo, companionNos: d.companionNos, name: d.name, email: d.email,
       phoneCc: d.phoneCc, phone: d.phone, outDate: d.outDate, inDate: d.inDate, note: d.note,
       pickupChoice: d.pickupChoice, returnChoice: d.returnChoice, pickup: d.pickup, return: d.return,
-      consent: !!d.consent, idempotencyKey: d.idempotencyKey, source: "customer"
+      consent: !!d.consent, idempotencyKey: d.idempotencyKey, source: "customer", checkinId: d.checkinId || ""
     };
   }
   function step1Errors(d) {
@@ -266,34 +268,15 @@
       '<option value="akamine"' + (input.place === "akamine" ? " selected" : "") + ">" + esc(t("placeAkamine")) + "</option>" +
       "</select>" + fieldError(side + "Place") + "</div>";
     if (isPickup && input.place === "airport") html += flightFields(side, input, date);
-    html += '<div class="field">' + label(t("vehicles"), true) + '<div class="choices">' +
-      ["1", "2"].map(function (count) {
-        return '<label class="radio"><input type="radio" name="' + side + 'Vehicles" data-bind="' + side + '.vehicles" value="' + count + '"' + (String(input.vehicles) === count ? " checked" : "") + "> " + esc(t(count === "1" ? "vehicle1" : "vehicle2")) + "</label>";
-      }).join("") + "</div><p class=\"hint\">" + esc(t("vehiclesHint")) + "</p>" + fieldError(side + "Vehicles") + "</div>";
     html += '<div class="field">' + label(t("pax"), true) + '<input class="input" type="number" min="1" step="1" inputmode="numeric" data-bind="' + side + '.pax" value="' + esc(input.pax) + '">' + fieldError(side + "Pax") + "</div>";
+    html += '<div aria-live="polite" data-car-summary>' + carSummary(input.pax) + "</div>";
     html += '<div class="field">' + label(t("luggage"), true) + '<input class="input" type="number" min="0" step="1" inputmode="numeric" data-bind="' + side + '.luggage" value="' + esc(input.luggage) + '"><p class="hint">' + esc(t("luggageHint")) + "</p>" + fieldError(side + "Luggage") + "</div>";
+    var judged = S().carsForPax(input.pax);
     html += '<div class="field">' + label(t("shuttleDate"), true) + '<p><strong>' + esc(I().formatYmd(lang(), date)) + "（" + esc(I().weekday(lang(), date)) + "）</strong></p><p class=\"hint\">" + esc(t("dateFixed")) + "</p>" + deadlineLine(side, date) + "</div>";
     html += windowNote(date);
     var win = S().windowState(date);
-    if (win.state === "open") {
-      var firstNeed = String(input.vehicles) === "2" ? 1 : Number(input.vehicles) || 1;
-      html += '<div class="field"><div class="time-head"><strong>' + esc(timeLabel) + "</strong><span class=\"hint\">" + esc(t("pickTime")) + "</span></div>" + timeGrid(side, carDate(input, date), firstNeed, input.time) + fieldError(side + "Time") + "</div>";
-    }
-    if (String(input.vehicles) === "2") {
-      if (!input.second) input.second = { place: input.place || "airport", pax: "", luggage: "0", time: "", date: date, flightNo: "", flightDate: "", flightTime: "" };
-      var second = input.second;
-      var prefix = side + ".second";
-      html += '<section class="section-card"><h2>' + esc(t("carLine", { n: 2 })) + "</h2>";
-      html += '<div class="field">' + label(placeLabel, true) + '<select class="select" data-bind="' + prefix + '.place"><option value="airport"' + (second.place === "airport" ? " selected" : "") + ">" + esc(t("placeAirport")) + '</option><option value="akamine"' + (second.place === "akamine" ? " selected" : "") + ">" + esc(t("placeAkamine")) + "</option></select></div>";
-      if (isPickup && second.place === "airport") html += flightFields(prefix, second, second.date || date);
-      html += '<div class="field">' + label(t("pax"), true) + '<input class="input" type="number" min="1" step="1" data-bind="' + prefix + '.pax" value="' + esc(second.pax) + '"></div>';
-      html += '<div class="field">' + label(t("luggage"), true) + '<input class="input" type="number" min="0" step="1" data-bind="' + prefix + '.luggage" value="' + esc(second.luggage || "0") + '"></div>';
-      html += '<div class="field">' + label(t("shuttleDate"), true) + '<input class="input" type="date" data-bind="' + prefix + '.date" value="' + esc(second.date || date) + '"></div>';
-      var secondDate = second.date || date;
-      if (S().windowState(secondDate).state === "open") {
-        html += '<div class="field"><div class="time-head"><strong>' + esc(timeLabel) + "</strong></div>" + timeGrid(prefix, secondDate, 1, second.time) + "</div>";
-      }
-      html += "</section>";
+    if (win.state === "open" && judged) {
+      html += '<div class="field"><div class="time-head"><strong>' + esc(timeLabel) + "</strong><span class=\"hint\">" + esc(t("pickTime")) + "</span></div>" + timeGrid(side, carDate(input, date), judged, input.time) + fieldError(side + "Time") + "</div>";
     }
     if (side === "return") html += '<p class="hint">' + esc(t("returnVisit")) + "</p>";
     return html;
@@ -316,29 +299,30 @@
   function cardFromLeg(booking, side) {
     var leg = booking.legs[side];
     var title = t(side === "pickup" ? "sidePickup" : "sideReturn");
-    var html = '<article class="side-card ' + statusClass(leg.status) + '"><p class="kicker">' + (side === "pickup" ? "PICKUP" : "RETURN") + '</p><div class="label-row"><h2>' + esc(title) + '</h2><span class="badge ' + statusClass(leg.status) + '">' + esc(I().statusName(lang(), leg.status)) + "</span></div>";
-    if (leg.status === "not_needed") html += "<p>" + esc(t("noneLine")) + "</p>";
+    var html = '<article class="side-card ' + statusClass(leg.status) + '"><div class="label-row"><h2>' + esc(title) + '</h2><span class="badge ' + statusClass(leg.status) + '">' + esc(I().statusName(lang(), leg.status)) + "</span></div>";
+    if (leg.status === "not_needed") html += "";
     else if (leg.status === "later") {
       html += "<p>" + esc(t("laterLine")) + "</p>";
       var date = side === "pickup" ? booking.outDate : booking.inDate;
       var state = S().windowState(date);
       if (state.state === "tooFar") html += "<p>" + esc(t("tooFarBody", { opens: I().formatYmd(lang(), state.opens) })) + "</p>";
     } else if (leg.details && leg.details.length) {
-      leg.details.forEach(function (detail, index) {
-        html += "<h3>" + esc(t("carLine", { n: index + 1 })) + " / " + esc(I().statusName(lang(), detail.status)) + "</h3>";
-        html += '<div class="when-main"><span class="date">' + esc(I().formatYmd(lang(), detail.date)) + '</span><span class="clock">' + esc(detail.time || "") + "</span></div>";
-        html += kv(side === "pickup" ? t("placePickup") : t("placeReturn"), I().placeName(lang(), detail.place));
-        html += kv(t("pax"), t("people", { n: detail.pax }));
-        html += kv(t("luggage"), t("luggageCount", { n: detail.luggage }));
-        if (detail.flightNo) html += kv(t("flightLabel"), detail.flightNo + " / " + I().formatYmd(lang(), detail.flightDate) + " " + detail.flightTime);
-        if (side === "return" && detail.time && detail.status !== "cancelled") {
-          var bits = detail.time.split(":");
-          var total = Number(bits[0]) * 60 + Number(bits[1]) - 10;
-          if (total < 0) total = 0;
-          var arrive = ("0" + Math.floor(total / 60)).slice(-2) + ":" + ("0" + (total % 60)).slice(-2);
-          html += '<p class="hint">' + esc(t("returnVisitTime", { time: detail.time, arrive: arrive })) + "</p>";
-        }
-      });
+      var head = leg.details.filter(function (detail) { return detail.status !== "cancelled"; })[0] || leg.details[0];
+      html += '<div class="when-main"><span class="date">' + esc(I().formatYmd(lang(), head.date)) + '</span><span class="clock">' + esc(head.time || "") + "</span></div>";
+      html += kv(side === "pickup" ? t("placePickup") : t("placeReturn"), I().placeName(lang(), head.place));
+      html += kv(t("pax"), t("people", { n: leg.pax }));
+      html += kv(t("luggage"), t("luggageCount", { n: leg.luggage }));
+      html += kv(t("vehicles"), leg.details.filter(function (detail) { return detail.status === "booked" || detail.status === "waiting" || detail.status === "taxi_wait" || detail.status === "alphard"; }).map(function (detail) {
+        return detail.carNo ? t("shuttleCar", { n: detail.carNo }) : I().statusName(lang(), detail.status);
+      }).join(" / "));
+      if (head.flightNo) html += kv(t("flightLabel"), head.flightNo + " / " + I().formatYmd(lang(), head.flightDate) + " " + head.flightTime);
+      if (side === "return" && head.time && head.status !== "cancelled") {
+        var bits = head.time.split(":");
+        var total = Number(bits[0]) * 60 + Number(bits[1]) - 10;
+        if (total < 0) total = 0;
+        var arrive = ("0" + Math.floor(total / 60)).slice(-2) + ":" + ("0" + (total % 60)).slice(-2);
+        html += '<p class="hint">' + esc(t("returnVisitTime", { time: head.time, arrive: arrive })) + "</p>";
+      }
     } else {
       html += '<div class="when-main"><span class="date">' + esc(I().formatYmd(lang(), leg.date)) + '</span><span class="clock">' + esc(leg.time || "") + "</span></div>";
       html += '<p class="hint">' + esc(side === "return" ? t("returnTimeLabel") : t("pickupTimeLabel")) + "</p>";
@@ -360,8 +344,9 @@
       outDate: d.outDate, inDate: d.inDate,
       legs: { pickup: {}, return: {} }
     };
+    var judgedCars = S().carsForPax(input.pax);
     fake.legs[side] = {
-      status: status, place: input.place, vehicles: input.vehicles, pax: input.pax, luggage: input.luggage,
+      status: status, place: input.place, vehicles: judgedCars || input.vehicles, pax: input.pax, luggage: input.luggage,
       date: date, time: input.time, flightNo: input.flightNo, flightDate: input.flightDate, flightTime: input.flightTime
     };
     fake.legs[side === "pickup" ? "return" : "pickup"] = { status: "later" };
@@ -422,10 +407,17 @@
   function notesPage() {
     var d = draft();
     if (d.mode !== "new") { d = defaultDraft(); saveDraft(d); }
-    var html = '<p class="eyebrow">PLEASE READ</p><h1>' + esc(t("notesTitle")) + '</h1><p class="lead">' + esc(t("notesLead")) + "</p>" + errorBox();
+    var fromCheckin = !!d.checkinId;
+    var html = "";
+    if (fromCheckin) {
+      html += '<header class="checkin-hero"><p class="checkin-kicker">' + esc(t("checkinDoneTitle")) + '</p><h1>' + esc(t("shuttleFromHere")) + '</h1><p class="checkin-lead">' + esc(t("shuttleFromHereLead")) + "</p></header>";
+    } else {
+      html += '<h1>' + esc(t("notesTitle")) + '</h1><p class="lead">' + esc(t("notesLead")) + "</p>";
+    }
+    html += errorBox();
     html += '<form data-form="customer"><section class="section-card"><h2>' + esc(t("noticesTitle")) + '</h2><ul class="notices">' + noticeListHtml() + "</ul>";
-    html += '<label class="check"><input type="checkbox" data-bind="consent"' + (d.consent ? " checked" : "") + "> " + esc(t("consent")) + "</label>" + fieldError("consent") + "</section>";
-    html += '<div class="actions"><button type="button" class="btn primary" data-action="next-notes">' + esc(t("notesNext")) + "</button></div></form>";
+    html += '<label class="check"><input type="checkbox" data-bind="consent"' + (d.consent ? " checked" : "") + "> " + esc(t(fromCheckin ? "shuttleConsent" : "consent")) + "</label>" + fieldError("consent") + "</section>";
+    html += '<div class="actions"><button type="button" class="btn primary" data-action="next-notes">' + esc(t(fromCheckin ? "shuttleNotesNext" : "notesNext")) + "</button></div></form>";
     return shell("notes", html);
   }
   function guidePage(topic) {
@@ -441,14 +433,14 @@
     var max = S().maxBookableDate();
     var far = S().addCalendarMonths(today, 14);
     var preview = returnPreview(d);
-    var html = '<p class="eyebrow">AIRPORT TRANSFER</p><h1>' + esc(t("title")) + "</h1><p class=\"lead\">" + esc(t("lead")) + "</p>" + errorBox();
+    var html = '<h1>' + esc(t("title")) + "</h1><p class=\"lead\">" + esc(t("lead")) + "</p>" + errorBox();
     html += '<form data-form="customer">';
-    html += '<div class="field">' + label(t("repNo"), true, "repNo") + '<input class="input" id="repNo" data-bind="repNo" value="' + esc(d.repNo) + '" placeholder="' + esc(t("repPh")) + '"><p class="hint">' + esc(t("repHint")) + "</p>" + fieldError("repNo") + fieldError("companions") + "</div>";
-    html += '<div class="field">' + label(t("companions"), false) + '<p class="hint">' + esc(t("companionsHint")) + "</p>";
+    html += '<div class="field">' + label(t("checkinRepNo"), true, "repNo") + '<input class="input" id="repNo" data-bind="repNo" value="' + esc(d.repNo) + '" placeholder="' + esc(t("repPh")) + '"><p class="hint">' + esc(t("repHint")) + "</p>" + fieldError("repNo") + "</div>";
+    html += '<div class="field">' + label(t("checkinExtraTitle"), false) + '<p class="hint">' + esc(t("checkinExtraBody")) + '</p><p class="hint checkin-extra-note">' + esc(t("checkinExtraNote")) + "</p>" + fieldError("companions");
     (d.companionNos || []).forEach(function (no, index) {
-      html += '<div class="split" style="margin-top:8px"><input class="input" data-companion="' + index + '" value="' + esc(no) + '" placeholder="' + esc(t("companionPh")) + '"><button type="button" class="btn ghost" data-action="remove-companion" data-index="' + index + '">' + esc(t("remove")) + "</button></div>";
+      html += '<div class="checkin-extra-row" style="grid-template-columns:minmax(0,1fr) auto"><input class="input" style="min-width:0" aria-label="' + esc(t("checkinExtraLabel")) + ' ' + (index+1) + '" data-companion="' + index + '" value="' + esc(no) + '" placeholder="' + esc(t("checkinExtraLabel")) + '"><button type="button" class="btn ghost" data-action="remove-companion" data-index="' + index + '">' + esc(t("remove")) + "</button></div>";
     });
-    html += '<button type="button" class="btn ghost" data-action="add-companion" style="margin-top:8px">' + esc(t("addCompanion")) + "</button></div>";
+    html += '<button type="button" class="btn ghost" data-action="add-companion" style="margin-top:8px">' + esc(t((d.companionNos || []).length ? "checkinExtraMore" : "checkinExtraAdd")) + "</button></div>";
     html += '<div class="field">' + label(t("name"), true, "guestName") + '<input class="input" id="guestName" data-bind="name" value="' + esc(d.name) + '"><p class="hint">' + esc(t("nameHint")) + "</p>" + fieldError("name") + "</div>";
     html += '<div class="field">' + label(t("email"), true, "guestEmail") + '<input class="input" id="guestEmail" type="email" data-bind="email" value="' + esc(d.email) + '"><p class="hint">' + esc(t("emailHint")) + "</p>" + fieldError("email") + "</div>";
     html += '<div class="field">' + label(t("phone"), true, "guestPhone") + '<div class="phone-row"><select class="select" data-bind="phoneCc" aria-label="' + esc(t("phone")) + '">' + countries(d.phoneCc) + '</select><input class="input" id="guestPhone" data-bind="phone" value="' + esc(d.phone) + '" placeholder="90-1234-5678"></div>' + fieldError("phone") + "</div>";
@@ -466,7 +458,7 @@
 
   function whenPage() {
     var d = draft();
-    var html = '<p class="eyebrow">PICKUP SCHEDULE</p><h1>' + esc(t("stepWhen")) + "</h1><p class=\"lead\">" + esc(t("timeNote")) + "</p>" + errorBox();
+    var html = '<h1>' + esc(t("stepWhen")) + "</h1><p class=\"lead\">" + esc(t("timeNote")) + "</p>" + errorBox();
     var later = d.returnChoice === "later" ? S().windowState(d.inDate) : null;
     if (later && later.state === "tooFar") html += '<div class="warn-box"><strong>' + esc(t("tooFarTitle")) + "</strong><p>" + esc(t("tooFarBody", { opens: I().formatYmd(lang(), later.opens) })) + "</p></div>";
     html += '<form data-form="customer">';
@@ -479,7 +471,7 @@
 
   function confirmPage() {
     var d = draft();
-    var html = '<p class="eyebrow">CONFIRM YOUR BOOKING</p><h1>' + esc(t("confirmTitle")) + "</h1><p class=\"lead\">" + esc(t("confirmLead")) + "</p>" + errorBox() + arrivalWarn(d);
+    var html = '<h1>' + esc(t("confirmTitle")) + "</h1><p class=\"lead\">" + esc(t("confirmLead")) + "</p>" + errorBox() + arrivalWarn(d);
     html += cardFromDraft(d, "pickup") + cardFromDraft(d, "return");
     html += '<section class="section-card"><h2>' + esc(t("name")) + "</h2>" + kv(t("repNo"), d.repNo) + kv(t("companions"), (d.companionNos || []).filter(Boolean).join(", ") || t("noneShort")) + kv(t("name"), d.name) + kv(t("email"), d.email) + kv(t("phone"), d.phoneCc + " " + d.phone) + kv(t("note"), d.note || t("noneShort")) + '<a href="#/reserve/info">' + esc(t("editInput")) + "</a></section>";
     html += '<form data-form="customer"><p class="hint">' + esc(t("agreedNote")) + ' <a href="#/reserve/notes">' + esc(t("reviewNotes")) + "</a></p><p class=\"hint\">" + esc(t("submitNote")) + "</p>";
@@ -498,7 +490,7 @@
     var booking = last && S().findByToken(last.token);
     if (!booking) return shell("done", '<h1>' + esc(t("notFound")) + '</h1><a class="btn primary" href="#/">' + esc(t("newBooking")) + "</a>");
     var waiting = booking.legs.pickup.status === "waiting" || booking.legs.pickup.status === "taxi_wait" || booking.legs.return.status === "waiting" || booking.legs.return.status === "taxi_wait";
-    var html = '<div class="center"><div class="done-mark" aria-hidden="true">✓</div><p class="eyebrow">BOOKING COMPLETE</p><h1>' + esc(waiting ? t("doneWaitTitle") : t("doneTitle")) + "</h1><p class=\"lead\">" + esc(waiting ? t("doneWaitLead") : t("doneLead")) + "</p></div>";
+    var html = '<div class="center"><div class="done-mark" aria-hidden="true">✓</div><h1>' + esc(waiting ? t("doneWaitTitle") : t("doneTitle")) + "</h1><p class=\"lead\">" + esc(waiting ? t("doneWaitLead") : t("doneLead")) + "</p></div>";
     html += cardFromLeg(booking, "pickup") + cardFromLeg(booking, "return");
     html += placeGuide(booking);
     html += '<div class="' + (last.mailOk ? "ok-box" : "warn-box") + '">' + esc(last.mailOk ? t("mailOk") : t("mailFail")) + "<br>" + esc(booking.email) + "</div>";
@@ -506,45 +498,97 @@
     return shell("done", html);
   }
 
+  function bothUnused(booking) {
+    return booking.legs.pickup.status === "not_needed" && booking.legs.return.status === "not_needed";
+  }
+  function activeShuttle(leg) {
+    if (!leg) return false;
+    if ((leg.details || []).some(function (detail) {
+      return detail.status === "booked" || detail.status === "waiting" || detail.status === "taxi_wait" || detail.status === "alphard";
+    })) return true;
+    return leg.status === "booked" || leg.status === "waiting" || leg.status === "taxi_wait" || leg.status === "alphard";
+  }
+  function showResize(booking) {
+    if (bothUnused(booking)) return false;
+    if ((booking.companionNos || []).length) return true;
+    return ["pickup", "return"].some(function (side) {
+      var leg = booking.legs[side];
+      return activeShuttle(leg) && (Number(leg.pax) >= 10 || Number(leg.vehicles) >= 2);
+    });
+  }
+  function sideWindow(booking, side) {
+    return S().windowState(side === "pickup" ? booking.outDate : booking.inDate);
+  }
+  function bookOffer(booking, side, labelKey) {
+    var leg = booking.legs[side];
+    var state = sideWindow(booking, side);
+    var label = leg.status === "cancelled" ? t("rebookAction") : t(labelKey || "bookShuttle");
+    if (state.state === "open") {
+      return '<p><a class="btn primary" href="#/r/' + esc(booking.token) + "/book/" + side + '">' + esc(label) + "</a></p>";
+    }
+    if (state.state === "tooFar") return windowNote(side === "pickup" ? booking.outDate : booking.inDate);
+    return deadlineAlert();
+  }
+  function procedurePage(booking) {
+    var checkedIn = !!booking.checkinId;
+    var html = '<div class="center"><div class="done-mark" aria-hidden="true">✓</div><h1>' + esc(t(checkedIn ? "checkinDoneTitle" : "procedureTitle")) + '</h1><p class="lead">' + esc(t(checkedIn ? "checkinDoneLead" : "shuttleUnusedLead")) + "</p></div>";
+    html += '<section class="section-card"><h2>' + esc(t("procedureTitle")) + "</h2>";
+    html += kv(t("repNo"), booking.repNo);
+    html += kv(t("guestName"), booking.name);
+    if (checkedIn) html += kv(t("checkinWord"), t("checkinStateDone"));
+    html += kv(t("shuttleService"), t("shuttleUnused"));
+    html += "</section>";
+    html += '<section class="section-card"><h2>' + esc(t("shuttleAbout")) + "</h2><p>" + esc(t("shuttleLater")) + "</p>";
+    var states = ["pickup", "return"].map(function (side) { return sideWindow(booking, side).state; });
+    if (states.indexOf("open") >= 0) html += '<p><a class="btn primary" href="#/r/' + esc(booking.token) + '/book">' + esc(t("bookShuttle")) + "</a></p>";
+    else if (states.indexOf("tooFar") >= 0) html += windowNote(booking.outDate);
+    else html += deadlineAlert();
+    html += "</section>";
+    if (checkedIn) html += '<p><a href="#/checkin">' + esc(t("checkinNotesLink")) + "</a></p>";
+    return shell("", html);
+  }
   function viewPage(token) {
     var booking = S().findByToken(token);
     if (!booking) return shell("", '<h1>' + esc(t("notFound")) + "</h1>");
-    var html = '<p class="eyebrow">YOUR BOOKING</p><h1>' + esc(t("viewTitle")) + "</h1>" + errorBox();
+    if (bothUnused(booking)) return procedurePage(booking);
+    var html = '<h1>' + esc(t("viewTitle")) + "</h1>" + errorBox();
     html += cardFromLeg(booking, "pickup") + actionsFor(booking, "pickup");
     html += cardFromLeg(booking, "return") + actionsFor(booking, "return");
+    if (showResize(booking)) html += '<p><a class="btn ghost" href="#/r/' + esc(token) + '/resize">' + esc(t("resizeAction")) + "</a></p>";
     html += placeGuide(booking);
     html += '<p><a href="#/r/' + esc(token) + '/mail">' + esc(t("viewMail")) + "</a></p>";
     return shell("", html);
   }
-  function canCustomerCancel(booking, side) {
-    var leg = booking.legs[side];
-    if (!leg || leg.status === "later" || leg.status === "cancelled") return false;
-    if (leg.status === "not_needed") return true;
-    return true;
-  }
   function actionsFor(booking, side) {
     var leg = booking.legs[side];
     var token = booking.token;
-    var details = (leg.details || []).filter(function (detail) {
-      return detail.status === "booked" || detail.status === "waiting" || detail.status === "taxi_wait" || detail.status === "alphard";
-    });
-    if (details.length) {
-      return details.map(function (detail, index) {
-        return '<p><a class="btn danger" href="#/r/' + esc(token) + "/cancel/" + side + "/" + esc(detail.id) + '">' + esc(t("carLine", { n: index + 1 })) + " / " + esc(t("cancelAction")) + "</a></p>";
-      }).join("");
-    }
-    if (leg.status === "booked" || leg.status === "not_needed") {
-      if (!canCustomerCancel(booking, side)) return '<p class="hint">' + esc(t("cancelClosed")) + "</p>";
+    if (leg.status === "not_needed" || leg.status === "later" || leg.status === "cancelled") return bookOffer(booking, side);
+    if (activeShuttle(leg)) {
       return '<p><a class="btn danger" href="#/r/' + esc(token) + "/cancel/" + side + '">' + esc(t("cancelAction")) + "</a></p>";
     }
-    if (leg.status === "later") return '<p><a class="btn primary" href="#/r/' + esc(token) + "/book/" + side + '">' + esc(t("bookAction")) + "</a></p>";
-    if (leg.status === "cancelled") return '<p><a class="btn primary" href="#/r/' + esc(token) + "/book/" + side + '">' + esc(t("rebookAction")) + "</a></p>";
     return "";
   }
 
+  function bookChooser(token) {
+    var booking = S().findByToken(token);
+    if (!booking) return shell("", '<h1>' + esc(t("notFound")) + "</h1>");
+    var html = '<h1>' + esc(t("bookShuttle")) + '</h1><p class="lead">' + esc(t("bookChoose")) + "</p>";
+    ["pickup", "return"].forEach(function (side) {
+      var leg = booking.legs[side];
+      if (!leg || (leg.status !== "not_needed" && leg.status !== "later" && leg.status !== "cancelled")) return;
+      html += '<section class="section-card"><h2>' + esc(t(side === "pickup" ? "sidePickup" : "sideReturn")) + "</h2>";
+      html += bookOffer(booking, side, side === "pickup" ? "bookPickup" : "bookReturn");
+      html += "</section>";
+    });
+    html += '<p><a class="btn ghost" href="#/r/' + esc(token) + '">' + esc(t("back")) + "</a></p>";
+    return shell("", html);
+  }
   function cancelPage(token, side, detailId) {
     var booking = S().findByToken(token);
     if (!booking) return shell("", '<h1>' + esc(t("notFound")) + "</h1>");
+    if (!booking.legs[side] || booking.legs[side].status === "not_needed" || booking.legs[side].status === "later") {
+      return shell("", '<h1>' + esc(t("sideNotOpen")) + '</h1><p><a href="#/r/' + esc(token) + '">' + esc(t("back")) + "</a></p>");
+    }
     var sideName = t(side === "pickup" ? "sidePickup" : "sideReturn");
     var html = '<h1>' + esc(t("cancelTitle")) + "</h1><p class=\"lead\">" + esc(t("cancelLead", { side: sideName })) + "</p>" + errorBox();
     html += cardFromLeg(booking, side);
@@ -573,10 +617,11 @@
     return d;
   }
   function bookPage(token, side, extra) {
+    if (!side) return bookChooser(token);
     var booking = S().findByToken(token);
     if (!booking) return shell("", '<h1>' + esc(t("notFound")) + "</h1>");
     var leg = booking.legs[side];
-    if (!leg || (leg.status !== "later" && leg.status !== "cancelled")) {
+    if (!leg || (leg.status !== "later" && leg.status !== "cancelled" && leg.status !== "not_needed")) {
       return shell("", '<h1>' + esc(t("sideNotOpen")) + '</h1><a href="#/r/' + esc(token) + '">' + esc(t("backToBooking")) + "</a>");
     }
     var d = ensureSide(token, side);
@@ -605,15 +650,14 @@
     var html = '<section class="section-card">';
     html += '<div class="field">' + label(placeLabel, true) + '<select class="select" data-bind="fields.place"><option value="airport"' + (input.place === "airport" ? " selected" : "") + ">" + esc(t("placeAirport")) + '</option><option value="akamine"' + (input.place === "akamine" ? " selected" : "") + ">" + esc(t("placeAkamine")) + "</option></select>" + fieldError("pickupPlace") + fieldError("returnPlace") + fieldError(side + "Place") + "</div>";
     if (side === "pickup" && input.place === "airport") html += flightFields("fields", input, date);
-    html += '<div class="field">' + label(t("vehicles"), true) + '<div class="choices">' + ["1", "2"].map(function (count) {
-      return '<label class="radio"><input type="radio" name="sideVehicles" data-bind="fields.vehicles" value="' + count + '"' + (String(input.vehicles) === count ? " checked" : "") + "> " + esc(t(count === "1" ? "vehicle1" : "vehicle2")) + "</label>";
-    }).join("") + '</div><p class="hint">' + esc(t("vehiclesHint")) + "</p></div>";
     html += '<div class="field">' + label(t("pax"), true) + '<input class="input" type="number" min="1" step="1" data-bind="fields.pax" value="' + esc(input.pax) + '">' + fieldError(side + "Pax") + "</div>";
+    html += '<div aria-live="polite" data-car-summary>' + carSummary(input.pax) + "</div>";
+    var judgedSide = S().carsForPax(input.pax);
     html += '<div class="field">' + label(t("luggage"), true) + '<input class="input" type="number" min="0" step="1" data-bind="fields.luggage" value="' + esc(input.luggage) + '"><p class="hint">' + esc(t("luggageHint")) + "</p>" + fieldError(side + "Luggage") + "</div>";
     html += '<div class="field">' + label(t("shuttleDate"), true) + "<p><strong>" + esc(I().formatYmd(lang(), date)) + "</strong></p><p class=\"hint\">" + esc(t("dateFixed")) + "</p>" + deadlineLine(side, date) + "</div>";
     html += windowNote(date);
     if (S().windowState(date).state === "open") {
-      html += '<div class="field"><div class="time-head"><strong>' + esc(timeLabel) + "</strong></div>" + timeGrid("fields", date, input.vehicles, input.time) + fieldError(side + "Time") + "</div>";
+      html += '<div class="field"><div class="time-head"><strong>' + esc(timeLabel) + "</strong></div>" + timeGrid("fields", date, judgedSide || 1, input.time) + fieldError(side + "Time") + "</div>";
     }
     if (side === "return") html += '<p class="hint">' + esc(t("returnVisit")) + "</p>";
     return html + "</section>";
@@ -641,14 +685,229 @@
     }).join("<br>");
   }
 
+  function checkinState() {
+    var raw = sessionStorage.getItem("oasis-checkin-draft");
+    var data = raw ? JSON.parse(raw) : null;
+    if (!data) data = { useShuttle: "", repNo: "", name: "", email: "", phone: "", phoneCc: "+81", extraNos: [], consent: false };
+    if (!Array.isArray(data.extraNos)) {
+      if (Array.isArray(data.companions)) data.extraNos = data.companions.slice();
+      else if (typeof data.companions === "string" && data.companions.trim()) data.extraNos = data.companions.split(/[\n,]/).map(function (item) { return item.trim(); }).filter(Boolean);
+      else data.extraNos = [];
+    }
+    return data;
+  }
+  function readCheckinForm(form, data) {
+    if (!form) return data;
+    if (form.elements.repNo) data.repNo = form.elements.repNo.value;
+    if (form.elements.personName) data.name = form.elements.personName.value;
+    if (form.elements.email) data.email = form.elements.email.value;
+    if (form.elements.phone) data.phone = form.elements.phone.value;
+    data.extraNos = [].map.call(form.querySelectorAll('input[name="extraNo"]'), function (el) { return el.value; });
+    return data;
+  }
+  function saveCheckinState(data) {
+    sessionStorage.setItem("oasis-checkin-draft", JSON.stringify(data));
+  }
+  var CHECKIN_HEADINGS = {
+    "事故・故障時の対応": 1, "事故時の注意事項": 1, "貸出期間中について": 1, "交通違反の場合": 1, "給油について": 1, "延長について": 1, "チャイルドシート/ジュニアシートについて": 1, "レンタル車両について": 1, "貸渡約款について": 1,
+    "Accident and Breakdown Procedures": 1, "Important Notes in Case of an Accident": 1, "During the Rental Period": 1, "In Case of Traffic Violations": 1, "Fueling": 1, "Rental Period Extension": 1, "Child Seats / Junior Seats": 1, "Rental Vehicles": 1, "Rental Agreement Terms and Conditions": 1,
+    "事故及故障時的處理方式": 1, "事故時的注意事項": 1, "租車期間注意事項": 1, "發生交通違規時": 1, "關於加油": 1, "關於延長租車期間": 1, "關於兒童安全座椅／兒童增高座墊": 1, "關於租賃車輛": 1, "關於租車契約條款": 1,
+    "사고및고장발생시대응방법": 1, "사고발생시주의사항": 1, "렌탈기간중주의사항": 1, "교통법규위반시": 1, "주유안내": 1, "렌탈기간연장안내": 1, "차일드시트 / 주니어시트이용안내": 1, "렌탈차량안내": 1, "차량대여약관안내": 1
+  };
+  function checkinParagraph(line, termsUrl, extraClass) {
+    var linked = {
+      "こちらをご確認ください。": '<a href="' + esc(termsUrl) + '" target="_blank" rel="noopener">こちら</a>をご確認ください。',
+      "Please check here.": 'Please check <a href="' + esc(termsUrl) + '" target="_blank" rel="noopener">here</a>.',
+      "請由此確認。": '請<a href="' + esc(termsUrl) + '" target="_blank" rel="noopener">由此</a>確認。',
+      "여기에서 확인해 주세요.": '<a href="' + esc(termsUrl) + '" target="_blank" rel="noopener">여기</a>에서 확인해 주세요.'
+    };
+    var cls = extraClass ? ' class="' + extraClass + '"' : "";
+    if (linked[line]) return "<p" + cls + ">" + linked[line] + "</p>";
+    return "<p" + cls + ">" + esc(line) + "</p>";
+  }
+  function checkinKind(line) {
+    if (/^▪/.test(line)) return "checkin-sub";
+    if (/^※/.test(line)) return "checkin-note";
+    if (/^(・|①|②|<|＜)/.test(line)) return "checkin-item";
+    return "";
+  }
+  function checkinDocument(lines, termsUrl) {
+    var html = '<article class="checkin-sheet"><header class="checkin-hero"><h1>' + esc(lines[0] || t("checkinEntry")) + "</h1>";
+    if (lines[1]) html += '<p class="checkin-lead">' + esc(lines[1]) + "</p>";
+    html += "</header>";
+    var open = false;
+    lines.slice(2).forEach(function (line) {
+      if (CHECKIN_HEADINGS[line]) {
+        if (open) html += "</section>";
+        html += '<section class="checkin-section"><h2>' + esc(line) + "</h2>";
+        open = true;
+        return;
+      }
+      if (!open) {
+        html += '<section class="checkin-section">';
+        open = true;
+      }
+      html += checkinParagraph(line, termsUrl, checkinKind(line));
+    });
+    if (open) html += "</section>";
+    return html + "</article>";
+  }
+  function checkinPage(step) {
+    var copy = global.OasisCheckinCopy || { text: {}, version: "", termsUrl: "" };
+    var lines = (copy.text && copy.text[lang()]) || (copy.text && copy.text.ja) || [];
+    var data = checkinState();
+    if (step === "done") {
+      var saved = data.token ? S().findByToken(data.token) : null;
+      if (!data.token) return shell("", '<header class="checkin-hero"><h1>' + esc(t("checkinTitle")) + '</h1><p class="checkin-lead">' + esc(t("checkinSaved")) + "</p></header>");
+      if (saved && bothUnused(saved)) return procedurePage(saved);
+      return shell("", '<header class="checkin-hero"><h1>' + esc(t("checkinTitle")) + "</h1><p class=\"checkin-lead\">" + esc(t("checkinSaved")) + '</p></header><div class="checkin-actions"><a class="btn primary" href="#/r/' + esc(data.token || "") + '">' + esc(t("back")) + "</a></div>");
+    }
+    if (step === "form" && !data.consent) {
+      return shell("", '<header class="checkin-hero"><h1>' + esc(t("checkinTitle")) + "</h1><p class=\"checkin-lead\">" + esc(t("consentRequired")) + '</p></header><div class="checkin-actions"><a class="btn primary" href="#/checkin">' + esc(t("back")) + "</a></div>");
+    }
+    if (step === "form") {
+      var yes = data.useShuttle === "yes";
+      var html = errorBox();
+      html += '<header class="checkin-hero"><h1>' + esc(t("checkinTitle")) + '</h1><p class="checkin-lead">' + esc(t(yes ? "checkinFormYes" : "checkinFormNo")) + "</p></header>";
+      html += '<form data-form="checkin">';
+      html += '<div class="checkin-section checkin-form">';
+      html += '<div class="field">' + label(t("checkinRepNo"), true) + '<input class="input" name="repNo" value="' + esc(data.repNo) + '">' + fieldError("repNo") + "</div>";
+      html += '<div class="field">' + label(t("name"), true) + '<input class="input" name="personName" value="' + esc(data.name) + '">' + fieldError("name") + "</div>";
+      html += '<div class="field">' + label(t("email"), true) + '<input class="input" name="email" value="' + esc(data.email) + '">' + fieldError("email") + "</div>";
+      if (yes) html += '<div class="field">' + label(t("phone"), true) + '<input class="input" name="phone" value="' + esc(data.phone) + '">' + fieldError("phone") + "</div>";
+      html += "</div>";
+      if (yes) {
+        var extras = data.extraNos || [];
+        html += '<section class="checkin-section checkin-extra"><h2>' + esc(t("checkinExtraTitle")) + "</h2>";
+        html += "<p>" + esc(t("checkinExtraBody")) + "</p>";
+        html += '<p class="checkin-extra-note">' + esc(t("checkinExtraNote")) + "</p>";
+        if (extras.length) {
+          html += '<div class="field"><div class="label-row"><span>' + esc(t("checkinExtraLabel")) + "</span></div>";
+          extras.forEach(function (no, index) {
+            html += '<div class="checkin-extra-row"><input class="input" name="extraNo" value="' + esc(no) + '"><button type="button" class="btn ghost" data-action="checkin-remove-extra" data-index="' + index + '">' + esc(t("remove")) + "</button></div>";
+          });
+          html += fieldError("companions") + "</div>";
+          html += '<button type="button" class="btn ghost" data-action="checkin-add-extra">' + esc(t("checkinExtraMore")) + "</button>";
+        } else {
+          html += '<button type="button" class="btn ghost" data-action="checkin-add-extra">' + esc(t("checkinExtraAdd")) + "</button>";
+        }
+        html += "</section>";
+      }
+      html += '<input type="hidden" name="consent" value="on">';
+      html += '<div class="checkin-actions"><button class="btn primary" type="submit">' + esc(t(yes ? "checkinProceed" : "checkinFinish")) + '</button>';
+      html += '<a class="btn ghost" href="#/checkin">' + esc(t("back")) + "</a></div></form>";
+      return shell("", html);
+    }
+    var text = checkinDocument(lines, copy.termsUrl);
+    text += '<form class="checkin-decide" data-form="checkin-choice">' + errorBox();
+    text += '<label class="checkin-agree"><input type="checkbox" name="consent"' + (data.consent ? " checked" : "") + "> <span>" + esc(t("checkinConsent")) + "</span></label>";
+    text += '<p class="checkin-bridge">' + esc(t("checkinBridge")) + "</p>";
+    text += '<p class="checkin-ask">' + esc(t("checkinAsk")) + "</p>";
+    text += '<div class="checkin-actions"><button class="btn primary" type="submit" name="useShuttle" value="yes">' + esc(t("checkinYes")) + '</button>';
+    text += '<button class="btn ghost" type="submit" name="useShuttle" value="no">' + esc(t("checkinNo")) + "</button></div></form>";
+    return shell("", text);
+  }
+  function legPast(leg) {
+    if (!leg || !leg.date || !leg.time) return false;
+    var parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(S().nowDate());
+    var map = {};
+    parts.forEach(function (part) { map[part.type] = part.value; });
+    return (leg.date + "T" + leg.time) <= (map.year + "-" + map.month + "-" + map.day + "T" + map.hour + ":" + map.minute);
+  }
+  function resizeState(token) {
+    var raw = sessionStorage.getItem("oasis-shuttle-resize");
+    var data = raw ? JSON.parse(raw) : null;
+    var booking = S().findByToken(token);
+    if (!booking) return null;
+    if (!data || data.token !== token) {
+      data = {
+        token: token,
+        removeNos: [],
+        newRepNo: "",
+        name: booking.name,
+        email: booking.email,
+        phone: booking.phone,
+        phoneCc: booking.phoneCc || "+81",
+        pickupPax: booking.legs.pickup.pax == null ? "" : String(booking.legs.pickup.pax),
+        returnPax: booking.legs.return.pax == null ? "" : String(booking.legs.return.pax),
+        consent: false,
+        idempotencyKey: "resize-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+      };
+      sessionStorage.setItem("oasis-shuttle-resize", JSON.stringify(data));
+    }
+    return data;
+  }
+  function resizePage(token, step) {
+    var booking = S().findByToken(token);
+    if (!booking) return shell("", '<h1>' + esc(t("notFound")) + "</h1>");
+    var data = resizeState(token);
+    var numbers = [booking.repNo].concat(booking.companionNos || []);
+    if (step === "confirm") {
+      var html = '<h1>' + esc(t("resizeAction")) + "</h1>" + errorBox();
+      html += "<p>変更前の代表番号 " + esc(booking.repNo) + " / 同行 " + esc((booking.companionNos || []).join("、") || "なし") + "</p>";
+      html += "<p>外す番号 " + esc((data.removeNos || []).join("、") || "なし") + "</p>";
+      if ((data.removeNos || []).indexOf(booking.repNo) >= 0) html += "<p>新しい代表 " + esc(data.newRepNo) + " / " + esc(data.name) + " / " + esc(data.email) + "</p>";
+      ["pickup", "return"].forEach(function (side) {
+        var leg = booking.legs[side];
+        html += "<p>" + esc(t(side === "pickup" ? "sidePickup" : "sideReturn")) + " " + esc(leg.pax == null ? "—" : leg.pax + "名") + " → " + esc(data[side + "Pax"] === "" ? "変更なし" : data[side + "Pax"] + "名") + " / " + esc(leg.time || leg.status) + "</p>";
+      });
+      html += '<div class="actions row"><a class="btn ghost" href="#/r/' + esc(token) + '/resize">' + esc(t("back")) + '</a><button type="button" class="btn primary" data-action="resize-submit" data-token="' + esc(token) + '">' + esc(t("resizeApply")) + "</button></div>";
+      return shell("", html);
+    }
+    var form = '<h1>' + esc(t("resizeAction")) + "</h1><p>" + esc(t("resizeLead")) + "</p>" + errorBox();
+    form += '<form data-form="resize" data-token="' + esc(token) + '">';
+    numbers.forEach(function (no) {
+      var checked = (data.removeNos || []).indexOf(no) >= 0;
+      form += '<label class="check"><input type="checkbox" name="remove" value="' + esc(no) + '"' + (checked ? " checked" : "") + "> " + esc(no) + (no === booking.repNo ? "（代表）" : "") + "</label>";
+    });
+    form += '<div class="field">' + label(t("repNo"), false) + '<input class="input" name="newRepNo" value="' + esc(data.newRepNo) + '"></div>';
+    form += '<div class="field">' + label(t("name"), false) + '<input class="input" name="personName" value="' + esc(data.name) + '"></div>';
+    form += '<div class="field">' + label(t("email"), false) + '<input class="input" name="email" value="' + esc(data.email) + '"></div>';
+    form += '<div class="field">' + label(t("phone"), false) + '<input class="input" name="phone" value="' + esc(data.phone) + '"></div>';
+    ["pickup", "return"].forEach(function (side) {
+      var leg = booking.legs[side];
+      var active = leg.status === "booked" || leg.status === "waiting" || leg.status === "taxi_wait";
+      if (!active) return;
+      var labelText = t(side === "pickup" ? "sidePickup" : "sideReturn") + " " + t("pax");
+      if (legPast(leg)) {
+        form += "<p>" + esc(labelText) + " " + esc(t("resizePast")) + "</p>";
+        return;
+      }
+      form += '<div class="field">' + label(labelText, true) + '<input class="input" name="' + side + 'Pax" value="' + esc(data[side + "Pax"]) + '"></div>';
+    });
+    form += '<label class="check"><input type="checkbox" name="consent"' + (data.consent ? " checked" : "") + "> " + esc(t("checkinConsent")) + "</label>";
+    form += '<div class="actions row"><a class="btn ghost" href="#/r/' + esc(token) + '">' + esc(t("back")) + '</a><button class="btn primary" type="submit">' + esc(t("resizeReview")) + "</button></div></form>";
+    return shell("", form);
+  }
   function paint() {
     if (!root || !route) return;
     if (route.name === "flow" && draft().mode === "add") saveDraft(defaultDraft());
     var html = "";
-    if (route.name === "guide") {
+    if (route.name === "checkin") {
+      html = checkinPage(route.step, route.token);
+    } else if (route.name === "guide") {
       html = guidePage(route.topic);
     } else if (route.name === "flow") {
+      var prefill = sessionStorage.getItem("oasis-checkin-prefill");
+      if (prefill && draft().mode !== "add") {
+        var pre = JSON.parse(prefill);
+        var seeded = defaultDraft();
+        seeded.repNo = pre.repNo || "";
+        seeded.name = pre.name || "";
+        seeded.email = pre.email || "";
+        seeded.phone = pre.phone || "";
+        seeded.phoneCc = pre.phoneCc || "+81";
+        seeded.companionNos = pre.companions || [];
+        seeded.checkinId = pre.id || "";
+        seeded.consent = false;
+        saveDraft(seeded);
+        sessionStorage.removeItem("oasis-checkin-prefill");
+      }
       var step = route.step || "notes";
+      if (!draft().checkinId) {
+        location.hash = "#/checkin";
+        return;
+      }
       if ((step === "info" || step === "when" || step === "confirm") && !draft().consent) {
         location.hash = "#/reserve/notes";
         return;
@@ -658,7 +917,8 @@
       else if (step === "confirm") html = confirmPage();
       else if (step === "done") html = donePage();
       else html = infoPage();
-    } else if (route.action === "cancel") html = cancelPage(route.token, route.side, route.extra);
+    } else if (route.action === "resize") html = resizePage(route.token, route.side);
+    else if (route.action === "cancel") html = cancelPage(route.token, route.side, route.extra);
     else if (route.action === "cancelled") html = cancelledPage(route.token, route.side);
     else if (route.action === "book") html = bookPage(route.token, route.side, route.extra);
     else if (route.action === "mail") html = mailPage(route.token);
@@ -768,6 +1028,7 @@
     saveDraft(d);
     var probe = {
       source: "customer", consent: true, lang: lang(), repNo: booking.repNo, companionNos: booking.companionNos,
+      checkinId: booking.checkinId || "",
       name: booking.name, email: booking.email, phoneCc: booking.phoneCc, phone: booking.phone,
       outDate: booking.outDate, inDate: booking.inDate, note: booking.note,
       pickupChoice: side === "pickup" ? "book" : "none",
@@ -843,6 +1104,16 @@
       paint();
       return true;
     }
+    if (action === "checkin-add-extra" || action === "checkin-remove-extra") {
+      var checkinForm = node.closest("form");
+      var checkinDraft = readCheckinForm(checkinForm, checkinState());
+      if (action === "checkin-add-extra") checkinDraft.extraNos.push("");
+      else checkinDraft.extraNos.splice(Number(node.dataset.index), 1);
+      saveCheckinState(checkinDraft);
+      scrollMode = "keep";
+      paint();
+      return true;
+    }
     if (action === "add-companion") {
       var withRow = draft();
       withRow.companionNos.push("");
@@ -874,6 +1145,26 @@
     if (action === "submit-wait") { submitNew(true); return true; }
     if (action === "side-next") { sideNext(node.dataset.token, node.dataset.side); return true; }
     if (action === "submit-side") { submitSide(node.dataset.token, node.dataset.side); return true; }
+    if (action === "resize-submit") {
+      var saved = JSON.parse(sessionStorage.getItem("oasis-shuttle-resize") || "null");
+      if (!saved) return true;
+      var resized = S().resizeGroup(node.dataset.token, {
+        removeNos: saved.removeNos,
+        newRepNo: saved.newRepNo,
+        name: saved.name,
+        email: saved.email,
+        phone: saved.phone,
+        phoneCc: saved.phoneCc,
+        pickupPax: saved.pickupPax,
+        returnPax: saved.returnPax,
+        consent: saved.consent,
+        idempotencyKey: saved.idempotencyKey
+      });
+      if (!resized.ok) { ui.errors = resized.errors || []; paint(); return true; }
+      sessionStorage.removeItem("oasis-shuttle-resize");
+      location.hash = "#/r/" + resized.booking.token;
+      return true;
+    }
     if (action === "cancel-do") {
       var result = node.dataset.detail
         ? S().cancelDetail(node.dataset.token, node.dataset.side, node.dataset.detail, "customer")
@@ -885,6 +1176,21 @@
     }
     return false;
   }
+  function carSummary(value) {
+  var n = Number(value);
+  if (!Number.isInteger(n) || n < 1) return "";
+  if (n >= 19) return '<div class="warn-box">' + esc(t("paxConsult")) + '</div>';
+  var cars = S().carsForPax(n);
+  var language = lang().slice(0, 2);
+  var unit = {ja:"台", zh:"台", ko:"대", en:""}[language] || "";
+  var capacity = {
+    ja:"送迎車は1台につき、お子さまを含めて9名までご乗車いただけます。",
+    en:"Each shuttle seats up to 9 passengers, including children.",
+    zh:"每台接送車最多可乘坐9人，含兒童。",
+    ko:"송영차 1대당 어린이를 포함해 최대 9명까지 탑승하실 수 있습니다."
+  };
+  return '<div style="padding:10px 12px;margin:8px 0 12px;background:#eef9fb;border:1px solid #b3dfe6;border-radius:10px"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.94rem;font-weight:600">' + esc(t("vehicles")) + '<strong style="font-size:inherit;color:#006d80;white-space:nowrap">' + cars + unit + '</strong></div><p class="hint" style="margin:5px 0 0">' + esc(capacity[language] || capacity.en) + '</p></div>';
+}
   function handleInput(event) {
     var el = event.target;
     if (!el || !el.dataset || !root || !root.contains(el)) return false;
@@ -892,6 +1198,10 @@
     if (el.dataset.bind) {
       var value = el.type === "checkbox" ? el.checked : el.value;
       setPath(d, el.dataset.bind, value);
+      if (el.dataset.bind.endsWith(".pax")) {
+        var summary = el.closest(".field").nextElementSibling;
+        if (summary && summary.hasAttribute("data-car-summary")) summary.innerHTML = carSummary(value);
+      }
       if (el.dataset.bind === "fields.place" && value === "airport" && !d.fields.flightDate) {
         var booking = S().findByToken(d.token);
         if (booking) d.fields.flightDate = d.side === "pickup" ? booking.outDate : booking.inDate;
@@ -911,7 +1221,7 @@
     var bind = event.target.dataset.bind || "";
     if (bind === "consent") return true;
     if (event.target.dataset.companion != null) return true;
-    if (bind === "repNo" || bind === "name" || bind === "email" || bind === "phone" || bind === "note" || /\.(pax|luggage|flightNo|flightTime|flightDate)$/.test(bind)) return true;
+    if (bind === "repNo" || bind === "name" || bind === "email" || bind === "phone" || bind === "note" || /\.(luggage|flightNo|flightTime|flightDate)$/.test(bind)) return true;
     scrollMode = "keep";
     paint();
     return true;
@@ -919,7 +1229,86 @@
   function handleSubmit(event) {
     S().setActor({ type: "customer", id: "", name: "お客さま" });
     var form = event.target;
-    if (!form || form.dataset.form !== "customer" || !root || !root.contains(form)) return false;
+    if (!form || !root || !root.contains(form)) return false;
+    if (form.dataset.form === "checkin-choice" || form.dataset.form === "checkin" || form.dataset.form === "resize") {
+      event.preventDefault();
+      var body = event.submitter ? new FormData(form, event.submitter) : new FormData(form);
+      if (form.dataset.form === "checkin-choice") {
+        var choice = checkinState();
+        choice.useShuttle = body.get("useShuttle") || "";
+        choice.consent = !!body.get("consent");
+        saveCheckinState(choice);
+        if (!choice.consent) { ui.errors = [{ field: "consent", key: "consentRequired" }]; scrollMode = "error"; paint(); return true; }
+        if (!choice.useShuttle) { ui.errors = [{ key: "choiceRequired", side: "pickup" }]; scrollMode = "error"; paint(); return true; }
+        ui.errors = [];
+        location.hash = "#/checkin/form";
+        return true;
+      }
+      if (form.dataset.form === "checkin") {
+        var draftCheckin = checkinState();
+        draftCheckin.repNo = body.get("repNo") || "";
+        draftCheckin.name = body.get("personName") || "";
+        draftCheckin.email = body.get("email") || "";
+        draftCheckin.phone = body.get("phone") || "";
+        draftCheckin.extraNos = body.getAll("extraNo");
+        draftCheckin.consent = !!body.get("consent");
+        saveCheckinState(draftCheckin);
+        var extraNos = (draftCheckin.extraNos || []).map(function (item) { return String(item || "").trim(); }).filter(Boolean);
+        var savedCheckin = S().saveCheckin({
+          useShuttle: draftCheckin.useShuttle === "yes",
+          repNo: draftCheckin.repNo,
+          name: draftCheckin.name,
+          email: draftCheckin.email,
+          phone: draftCheckin.phone,
+          phoneCc: draftCheckin.phoneCc,
+          companionNos: extraNos,
+          consent: draftCheckin.consent,
+          lang: lang()
+        });
+        if (!savedCheckin.ok) { ui.errors = savedCheckin.errors || []; scrollMode = "error"; paint(); return true; }
+        if (savedCheckin.linked && savedCheckin.booking) {
+          location.hash = "#/r/" + savedCheckin.booking.token;
+          return true;
+        }
+        if (draftCheckin.useShuttle === "yes") {
+          sessionStorage.setItem("oasis-checkin-prefill", JSON.stringify({
+            id: savedCheckin.checkin.id,
+            repNo: draftCheckin.repNo,
+            name: draftCheckin.name,
+            email: draftCheckin.email,
+            phone: draftCheckin.phone,
+            phoneCc: draftCheckin.phoneCc,
+            companions: extraNos
+          }));
+          location.hash = "#/reserve/notes";
+          return true;
+        }
+        if (!savedCheckin.booking) {
+          draftCheckin.token = "";
+          saveCheckinState(draftCheckin);
+          location.hash = "#/checkin/done";
+          return true;
+        }
+        draftCheckin.token = savedCheckin.booking.token;
+        saveCheckinState(draftCheckin);
+        location.hash = "#/checkin/done";
+        return true;
+      }
+      var resizeToken = form.dataset.token;
+      var resizeData = resizeState(resizeToken);
+      resizeData.removeNos = body.getAll("remove");
+      resizeData.newRepNo = body.get("newRepNo") || "";
+      resizeData.name = body.get("personName") || "";
+      resizeData.email = body.get("email") || "";
+      resizeData.phone = body.get("phone") || "";
+      if (body.get("pickupPax") != null) resizeData.pickupPax = body.get("pickupPax");
+      if (body.get("returnPax") != null) resizeData.returnPax = body.get("returnPax");
+      resizeData.consent = !!body.get("consent");
+      sessionStorage.setItem("oasis-shuttle-resize", JSON.stringify(resizeData));
+      location.hash = "#/r/" + resizeToken + "/resize/confirm";
+      return true;
+    }
+    if (form.dataset.form !== "customer") return false;
     event.preventDefault();
     if (route && route.name === "flow" && route.step === "notes") nextNotes();
     else if (route && route.name === "flow" && route.step === "info") nextInfo();

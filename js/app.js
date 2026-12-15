@@ -8,6 +8,9 @@
     if (!parts.length || parts[0] === "reserve") {
       return { area: "customer", name: "flow", step: parts[1] || "notes" };
     }
+    if (parts[0] === "checkin") {
+      return { area: "customer", name: "checkin", step: parts[1] || "terms", token: parts[2] || "" };
+    }
     if (parts[0] === "guide") {
       return { area: "customer", name: "guide", topic: parts[1] || "" };
     }

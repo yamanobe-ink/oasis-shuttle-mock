@@ -63,13 +63,14 @@
       ["#/staff/wait", "待機一覧", "wait"],
       ["#/staff/capacity", "受付台数の変更", "capacity"],
       ["#/staff/interval", "時間間隔の変更", "interval"],
-      ["#/staff/csv", "照合イメージ", "csv"],
+      ["#/staff/csv", "CSV取込・照合", "csv"],
+      ["#/staff/checkins", "チェックイン", "checkins"],
       ["#/staff/mail", "メール", "mail"],
       ["#/staff/audit", "操作履歴", "audit"]
     ];
     var me = sessionStaff();
     if (me && me.role === "admin") links.push(["#/staff/accounts", "スタッフアカウント", "accounts"]);
-    return banner() + '<div class="staff"><aside class="side"><a class="side-brand" href="#/staff"><span class="mark">O</span><span><strong>OASIS</strong><br><span class="muted">STAFF</span></span></a>' +
+    return banner() + '<div class="staff"><aside class="side"><a class="side-brand" href="#/staff"><span class="mark">O</span><span><strong>オアシス</strong><br><span class="muted">スタッフ</span></span></a>' +
       links.map(function (link) {
         return '<a class="nav-link' + (active === link[2] ? " active" : "") + '" href="' + link[0] + '">' + link[1] + "</a>";
       }).join("") +
@@ -81,6 +82,7 @@
     document.body.classList.remove("mode-customer");
     root.innerHTML = mode === "demo" ? demoHtml() : staffHtml();
     bindDialog();
+    bindAccountSearch();
     if (focusName) {
       var next = root.querySelector('[name="' + focusName + '"]');
       if (next) next.focus();
@@ -118,45 +120,173 @@
     if (line || !lines.length) lines.push(line);
     return lines;
   }
-  function pdfLines(row) {
+  function pdfWrap(ctx, text, max) {
+    var raw = String(text || "");
+    var chunks = [];
+    var buf = "";
+    raw.split("").forEach(function (ch) {
+      buf += ch;
+      if (ch === "、" || ch === "／" || ch === " ") {
+        chunks.push(buf);
+        buf = "";
+      }
+    });
+    if (buf) chunks.push(buf);
+    var lines = [];
+    var line = "";
+    chunks.forEach(function (chunk) {
+      if (line && ctx.measureText(line + chunk).width > max) {
+        lines.push(line);
+        line = "";
+      }
+      if (ctx.measureText(line + chunk).width > max) {
+        wrapText(ctx, chunk, max).forEach(function (piece) { lines.push(piece); });
+        line = lines.pop() || "";
+      } else line += chunk;
+    });
+    if (line) lines.push(line);
+    return lines.length ? lines : [""];
+  }
+  function pdfSoftWrap(ctx, text, max) {
+    var raw = String(text || "");
+    var chunks = [];
+    var buf = "";
+    raw.split("").forEach(function (ch) {
+      buf += ch;
+      if (ch === "、" || ch === "／" || ch === " ") {
+        chunks.push(buf);
+        buf = "";
+      }
+    });
+    if (buf) chunks.push(buf);
+    var lines = [];
+    var line = "";
+    chunks.forEach(function (chunk) {
+      if (line && ctx.measureText(line + chunk).width > max) {
+        lines.push(line);
+        line = "";
+      }
+      if (ctx.measureText((line || "") + chunk).width > max) {
+        pdfWrap(ctx, chunk, max).forEach(function (piece) { lines.push(piece); });
+        line = lines.pop() || "";
+      } else line += chunk;
+    });
+    if (line) lines.push(line);
+    return lines.length ? lines : [""];
+  }
+  function pdfBlank(value) {
+    var text = value == null ? "" : String(value).trim();
+    return text ? text : "―";
+  }
+  function pdfPlace(place) {
+    if (place === "airport") return "那覇空港";
+    if (place === "akamine") return "赤嶺駅";
+    return "";
+  }
+  function pdfCarMark(leg) {
+    if (leg.status === "alphard") return "別車両";
+    if (!leg.carNos || !leg.carNos.length) return "";
+    return leg.carNos.map(function (no) {
+      if (String(no) === "1") return "①";
+      if (String(no) === "2") return "②";
+      return String(no);
+    }).join("");
+  }
+  function pdfNumbers(booking) {
+    return [booking.repNo].concat(booking.companionNos || []).filter(Boolean).join("、");
+  }
+  function pdfPhone(booking) {
+    return [booking.phoneCc, booking.phone].filter(Boolean).join(" ");
+  }
+  function csvReady() {
+    return !!(((S().load().csv || {}).imports || [])[0]);
+  }
+  function pdfVehicles(booking) {
+    if (!booking || !csvReady()) return "";
+    var companions = booking.companionNos || [];
+    function plate(no) {
+      var hit = pdfCsvHit(no);
+      if (!hit || !hit.vehicle) return "―";
+      return companions.length ? String(hit.vehicle).replace(/^沖縄 500 /, "") : hit.vehicle;
+    }
+    if (!companions.length) return plate(booking.repNo) === "―" ? "" : plate(booking.repNo);
+    return ["代表 " + plate(booking.repNo)].concat(companions.map(function (no) { return "同行 " + plate(no); })).join("\n");
+  }
+  function pdfGroup(row) {
     var booking = row.booking;
-    var leg = row.leg;
-    var place = leg.place === "airport" ? "那覇空港" : "モノレール赤嶺駅";
-    var side = row.side === "pickup" ? "貸出" : "返却";
-    var status = leg.status === "cancelled" ? "取消済み" : "予約済み";
-    var lines = [
-      { text: leg.time + "　" + side + "　" + place + "　" + status, bold: true, size: 16 },
-      { text: (booking.name || "") + "　　受付番号 " + (booking.repNo || ""), size: 14 }
-    ];
-    if (booking.companionNos && booking.companionNos.length) lines.push({ text: "同行 " + booking.companionNos.join("、"), size: 13, muted: true });
-    lines.push({ text: "電話 " + (booking.phoneCc || "") + " " + (booking.phone || ""), size: 13, muted: true });
-    lines.push({ text: "送迎車 " + leg.vehicles + "台 / " + leg.pax + "名 / 荷物 " + (leg.luggage == null ? "—" : leg.luggage) + "個", size: 13, muted: true });
-    if (leg.flightNo) lines.push({ text: "到着便 " + leg.flightNo + "　" + ymdText(leg.flightDate) + " " + (leg.flightTime || ""), size: 13, muted: true });
-    if (booking.note) lines.push({ text: "備考 " + booking.note, size: 13, muted: true });
-    if (booking.staffMemo) lines.push({ text: "スタッフメモ " + booking.staffMemo, size: 13, muted: true });
-    return lines;
+    return (booking.companionNos && booking.companionNos.length) || Number(row.leg.vehicles) >= 2 || Number(row.leg.pax) >= 10;
+  }
+  function pdfNote(row) {
+    var parts = [];
+    if (row.booking.note) parts.push(row.booking.note);
+    if (row.booking.staffMemo) parts.push(row.booking.staffMemo);
+    if (pdfGroup(row)) parts.push("団体");
+    return parts.join("／");
+  }
+  function pdfFlight(leg) {
+    var lines = [];
+    if (leg.flightNo) lines.push(leg.flightNo);
+    if (leg.flightTime) lines.push(leg.flightTime + "着");
+    return lines.join("\n");
+  }
+  function pdfCheckinLabel(numbers) {
+    var status = S().checkinStatus(numbers);
+    if (status === "done") return "完了";
+    if (status === "open") return "未完了";
+    return "未確認";
+  }
+  function sourceLabel(booking) {
+    return booking && booking.source === "staff" ? "スタッフ" : "お客さま";
+  }
+  function checkinBadge(numbers) {
+    var label = pdfCheckinLabel(numbers);
+    var cls = label === "未完了" ? "checkin-open" : label === "完了" ? "checkin-done" : "checkin-unknown";
+    return '<span class="' + cls + '">' + esc(label) + "</span>";
+  }
+  function pdfCsvHit(no) {
+    var byNo = (S().load().csv && S().load().csv.byNo) || {};
+    var key = String(no || "").trim().toUpperCase();
+    return key ? byNo[key] || null : null;
+  }
+  function pdfCsvValue(numbers, field) {
+    if (!csvReady()) return "";
+    var found = "";
+    String(numbers || "").split("、").some(function (no) {
+      var hit = pdfCsvHit(no);
+      if (hit && hit[field]) found = hit[field];
+      return !!found;
+    });
+    return found;
   }
   function renderPdfPages(date, rows) {
     var font = pdfFont();
-    var width = 794;
-    var height = 1123;
-    var margin = 48;
+    var width = 1123;
+    var height = 794;
+    var margin = 24;
     var inner = width - margin * 2;
+    var bottom = height - margin - 20;
     var pages = [];
+    var contexts = [];
     var canvas;
     var ctx;
     var y;
-    function fontOf(line) { return (line.bold ? "700 " : "400 ") + line.size + "px " + font; }
-    function wrapped(line) {
-      ctx.font = fontOf(line);
-      return wrapText(ctx, line.text, inner);
+    var sheet = S().daySheet(date);
+    var confirmed = rows.filter(function (row) { return row.leg.status === "booked" || row.leg.status === "alphard"; });
+    var pending = rows.filter(function (row) { return row.leg.status === "waiting" || row.leg.status === "taxi_wait"; });
+    var counts = {
+      booked: rows.filter(function (row) { return row.leg.status === "booked"; }).length,
+      alphard: rows.filter(function (row) { return row.leg.status === "alphard"; }).length,
+      waiting: rows.filter(function (row) { return row.leg.status === "waiting"; }).length,
+      taxi: rows.filter(function (row) { return row.leg.status === "taxi_wait"; }).length,
+      cancelled: 0
+    };
+    function fitColumns(defs) {
+      var sum = defs.reduce(function (total, col) { return total + col.width; }, 0);
+      defs[defs.length - 1].width += inner - sum;
+      return defs;
     }
-    function blockHeight(row) {
-      var count = 0;
-      pdfLines(row).forEach(function (line) { count += wrapped(line).length; });
-      return 8 + count * 24 + 16;
-    }
-    function start(continued) {
+    function openPage(opts) {
+      opts = opts || {};
       canvas = document.createElement("canvas");
       canvas.width = width * 2;
       canvas.height = height * 2;
@@ -164,48 +294,318 @@
       ctx.scale(2, 2);
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, width, height);
-      ctx.fillStyle = "#1f7f92";
-      ctx.font = "700 22px " + font;
-      ctx.fillText(continued ? "オアシスレンタカー 送迎予約（続き）" : "オアシスレンタカー 送迎予約", margin, margin + 22);
-      y = margin + 40;
-      ctx.fillStyle = "#5f7379";
-      ctx.font = "400 14px " + font;
-      ctx.fillText(ymdText(date) + "（" + global.OasisI18n.weekday("ja", date) + "）　" + rows.length + "件", margin, y + 14);
-      y += 32;
-      ctx.strokeStyle = "#d7e6ea";
-      ctx.beginPath();
-      ctx.moveTo(margin, y);
-      ctx.lineTo(width - margin, y);
-      ctx.stroke();
-      y += 20;
       pages.push(canvas);
+      contexts.push(ctx);
+      y = margin;
+      ctx.fillStyle = "#14343c";
+      ctx.font = "700 22px " + font;
+      ctx.fillText(opts.continued ? "オアシスレンタカー 送迎予定表（続き）" : "オアシスレンタカー 送迎予定表", margin, y + 20);
+      y += 28;
+      ctx.font = "700 15px " + font;
+      ctx.fillText(ymdText(date) + "（" + global.OasisI18n.weekday("ja", date) + "）", margin, y + 14);
+      y += 22;
+      if (date === S().pdfDemoDate() && S().pdfDemoSimAt()) {
+        var sim = S().jstParts(new Date(S().pdfDemoSimAt()));
+        ctx.font = "400 12px " + font;
+        ctx.fillStyle = "#4d6368";
+        ctx.fillText("シミュレーション基準 " + ymdText(sim.ymd) + " " + sim.hour + ":" + sim.minute + "（出力日時とは別です）", margin, y + 12);
+        y += 18;
+      }
+      if (opts.summary) {
+        var labels = [["通常送迎", counts.booked], ["別車両送迎", counts.alphard], ["キャンセル待ち", counts.waiting], ["タクシー案内済み", counts.taxi], ["取消済み", counts.cancelled]];
+        var gap = 8;
+        var boxW = (inner - gap * 4) / 5;
+        var boxH = 40;
+        labels.forEach(function (item, index) {
+          var x = margin + index * (boxW + gap);
+          ctx.fillStyle = "#ffffff";
+          ctx.strokeStyle = "#14343c";
+          ctx.lineWidth = 1.5;
+          ctx.fillRect(x, y, boxW, boxH);
+          ctx.strokeRect(x, y, boxW, boxH);
+          ctx.fillStyle = "#4d6368";
+          ctx.font = "400 12px " + font;
+          ctx.fillText(item[0], x + 8, y + 18);
+          ctx.fillStyle = "#14343c";
+          ctx.font = "700 18px " + font;
+          ctx.fillText(String(item[1]) + "件", x + 8, y + 34);
+        });
+        y += boxH + 8;
+      }
     }
-    start(false);
-    if (!rows.length) {
-      ctx.fillStyle = "#23343a";
-      ctx.font = "400 15px " + font;
-      ctx.fillText("この日の予約はありません。", margin, y + 16);
-      return pages;
+    function sectionTitle(text) {
+      ctx.fillStyle = "#14343c";
+      ctx.font = "700 15px " + font;
+      ctx.fillText(text, margin, y + 14);
+      y += 20;
     }
-    rows.forEach(function (row) {
-      pdfLines(row).forEach(function (line) {
-        ctx.font = fontOf(line);
-        ctx.fillStyle = line.muted ? "#5f7379" : "#23343a";
-        wrapped(line).forEach(function (text) {
-          if (y + 24 > height - margin) start(true);
-          ctx.font = fontOf(line);
-          ctx.fillStyle = line.muted ? "#5f7379" : "#23343a";
-          ctx.fillText(text, margin, y + line.size);
-          y += 24;
+    function tableHeader(columns) {
+      var headLines = 1;
+      columns.forEach(function (col) {
+        var count = String(col.title).split("\n").length;
+        if (count > headLines) headLines = count;
+      });
+      var headH = 10 + headLines * 16;
+      ctx.fillStyle = "#14343c";
+      ctx.fillRect(margin, y, inner, headH);
+      var x = margin;
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "700 12px " + font;
+      columns.forEach(function (col) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, col.width, headH);
+        ctx.clip();
+        String(col.title).split("\n").forEach(function (line, index) {
+          ctx.fillText(line, x + 6, y + 16 + index * 16);
+        });
+        ctx.restore();
+        x += col.width;
+      });
+      y += headH;
+    }
+    function wrapCell(col, value) {
+      var bold = !!(col.bold || (col.checkin && value === "未完了"));
+      var size = bold ? 14 : 12;
+      ctx.font = (bold ? "700 " : "400 ") + size + "px " + font;
+      var width = Math.max(8, col.width - 12);
+      var blocks = pdfBlank(value).split("\n");
+      var lines = [];
+      blocks.forEach(function (block) {
+        (col.note ? pdfWrap(ctx, block, width) : pdfSoftWrap(ctx, block, width)).forEach(function (line) {
+          lines.push(line);
         });
       });
-      y += 8;
-      ctx.strokeStyle = "#e7eef0";
+      return lines.length ? lines : ["―"];
+    }
+    function rowHeight(lines) {
+      var max = 1;
+      lines.forEach(function (item) { if (item.length > max) max = item.length; });
+      return 8 + max * 16;
+    }
+    function paintRow(tone, rowH, columns, lines) {
+      ctx.fillStyle = tone === "pickup" ? "#e7f6f8" : tone === "return" ? "#fff0e4" : "#ffffff";
+      ctx.fillRect(margin, y, inner, rowH);
+      if (tone === "pickup") {
+        ctx.fillStyle = "#156575";
+        ctx.fillRect(margin, y, 5, rowH);
+      } else if (tone === "return") {
+        ctx.fillStyle = "#c56a22";
+        ctx.fillRect(margin, y, 2, rowH);
+        ctx.fillRect(margin + 4, y, 2, rowH);
+      }
+      var x = margin;
+      columns.forEach(function (col, index) {
+        var text = lines[index].join("");
+        var color = "#1a1a1a";
+        var bold = !!col.bold;
+        if (col.checkin) {
+          if (text.indexOf("完了") === 0 && text.indexOf("未") !== 0) color = "#146c3a";
+          if (text.indexOf("未完了") === 0) { color = "#b45309"; bold = true; }
+          if (text.indexOf("未確認") === 0) color = "#5c656b";
+        }
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x + 1, y + 1, col.width - 2, rowH - 2);
+        ctx.clip();
+        ctx.fillStyle = color;
+        ctx.font = (bold ? "700 " : "400 ") + (bold ? 14 : 12) + "px " + font;
+        lines[index].forEach(function (line, lineIndex) {
+          ctx.fillText(line, x + 6, y + 15 + lineIndex * 16);
+        });
+        ctx.restore();
+        x += col.width;
+      });
+      ctx.strokeStyle = "#6d848a";
+      ctx.lineWidth = 1;
       ctx.beginPath();
+      x = margin;
+      columns.forEach(function (col) {
+        x += col.width;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x, y + rowH);
+      });
       ctx.moveTo(margin, y);
-      ctx.lineTo(width - margin, y);
+      ctx.lineTo(margin + inner, y);
+      ctx.moveTo(margin, y + rowH);
+      ctx.lineTo(margin + inner, y + rowH);
       ctx.stroke();
+    }
+    function drawTable(title, columns, records) {
+      function headerBlock() { return 24 + (columns.some(function (col) { return String(col.title).indexOf("\n") >= 0; }) ? 42 : 26); }
+      if (!records.length) {
+        if (y + 56 > bottom) openPage({ continued: true });
+        sectionTitle(title);
+        ctx.fillStyle = "#24383d";
+        ctx.font = "400 13px " + font;
+        ctx.fillText("該当なし", margin, y + 18);
+        y += 30;
+        return;
+      }
+      var started = false;
+      records.forEach(function (record) {
+        var lines = columns.map(function (col, index) { return wrapCell(col, record.cells[index]); });
+        var rowH = rowHeight(lines);
+        if (!started) {
+          if (y + headerBlock() + rowH > bottom) openPage({ continued: true });
+          sectionTitle(title);
+          tableHeader(columns);
+          started = true;
+        } else if (y + rowH > bottom && y > margin + 90) {
+          openPage({ continued: true });
+          sectionTitle(title + "（続き）");
+          tableHeader(columns);
+        }
+        paintRow(record.tone, rowH, columns, lines);
+        y += rowH;
+      });
       y += 16;
+    }
+    function scheduleRecord(row, statusText) {
+      var numbers = pdfNumbers(row.booking);
+      var checkin = pdfCheckinLabel(numbers);
+      var tone = row.side === "pickup" ? "pickup" : "return";
+      if (statusText) {
+        return { tone: tone, cells: [row.leg.time, tone === "pickup" ? "迎え" : "送り", pdfPlace(row.leg.place), row.booking.name, row.leg.pax, row.leg.luggage, numbers, pdfPhone(row.booking), checkin, statusText] };
+      }
+      return {
+        tone: tone,
+        cells: [row.leg.time, tone === "pickup" ? "迎え" : "送り", pdfPlace(row.leg.place), pdfCarMark(row.leg), row.booking.name, row.leg.pax, row.leg.luggage, pdfFlight(row.leg), numbers, pdfPhone(row.booking), pdfVehicles(row.booking), checkin, pdfNote(row)]
+      };
+    }
+    function activeNumbers(side) {
+      var set = {};
+      S().load().bookings.forEach(function (booking) {
+        var rentalDate = side === "pickup" ? booking.outDate : booking.inDate;
+        if (rentalDate !== date) return;
+        var leg = booking.legs[side];
+        if (!leg || leg.status === "cancelled") return;
+        [booking.repNo].concat(booking.companionNos || []).forEach(function (no) {
+          var key = String(no || "").trim().toUpperCase();
+          if (key) set[key] = true;
+        });
+      });
+      return set;
+    }
+    var confirmedColumns = fitColumns([
+      { title: "時刻", width: 50, bold: true },
+      { title: "区分", width: 42 },
+      { title: "場所", width: 70 },
+      { title: "送迎車", width: 58, bold: true },
+      { title: "氏名", width: 84 },
+      { title: "人数", width: 40, bold: true },
+      { title: "荷物", width: 40 },
+      { title: "便名\n到着時刻", width: 68 },
+      { title: "受付番号", width: 176 },
+      { title: "電話番号", width: 136 },
+      { title: "レンタカー\n車両番号", width: 132 },
+      { title: "チェックイン", width: 78, checkin: true },
+      { title: "備考", width: 85, note: true }
+    ]);
+    var pendingColumns = fitColumns([
+      { title: "希望時刻", width: 72, bold: true },
+      { title: "区分", width: 46 },
+      { title: "場所", width: 84 },
+      { title: "氏名", width: 110 },
+      { title: "人数", width: 46, bold: true },
+      { title: "荷物", width: 46 },
+      { title: "受付番号", width: 168 },
+      { title: "電話番号", width: 150 },
+      { title: "チェックイン", width: 90, checkin: true },
+      { title: "状態", width: 247 }
+    ]);
+    var checkColumns = fitColumns([
+      { title: "区分", width: 56 },
+      { title: "レンタカー\n予定時刻", width: 96, bold: true },
+      { title: "レンタカー\n車両番号", width: 168 },
+      { title: "氏名", width: 130 },
+      { title: "受付番号", width: 220 },
+      { title: "チェックイン", width: 90, checkin: true },
+      { title: "送迎状況", width: 299 }
+    ]);
+    var checkRows = [];
+    [["pickup", "貸出"], ["return", "返却"]].forEach(function (pair) {
+      var active = activeNumbers(pair[0]);
+      [["none", "送迎不要"], ["later", "送迎未予約"], ["cancelled", "取消済み"], ["absent", "未申込"]].forEach(function (kind) {
+        (sheet[pair[0]][kind[0]] || []).forEach(function (item) {
+          var numbers = String(item.numbers || "").split("、").map(function (no) { return no.trim(); }).filter(Boolean);
+          if (kind[0] === "cancelled" || kind[0] === "absent") {
+            numbers = numbers.filter(function (no) { return !active[no.toUpperCase()]; });
+            if (String(item.numbers || "").trim() && !numbers.length) return;
+          }
+          var shown = numbers.join("、");
+          var clock = pdfCsvValue(shown, pair[0] === "pickup" ? "outTime" : "inTime");
+          var name = pdfCsvValue(shown, "name") || (item.booking && item.booking.name) || "";
+          var vehicle = item.booking ? pdfVehicles(item.booking) : (pdfCsvValue(shown, "vehicle") || item.vehicle || "");
+          checkRows.push({
+            tone: pair[0],
+            rentalTime: clock,
+            cells: [pair[1], clock, vehicle, name, shown, pdfCheckinLabel(shown), kind[1]]
+          });
+        });
+      });
+    });
+    checkRows.sort(function (a, b) {
+      if (a.tone !== b.tone) return a.tone === "pickup" ? -1 : 1;
+      if (!a.rentalTime && b.rentalTime) return 1;
+      if (a.rentalTime && !b.rentalTime) return -1;
+      if (a.rentalTime !== b.rentalTime) return a.rentalTime < b.rentalTime ? -1 : 1;
+      return 0;
+    });
+    counts.cancelled = checkRows.filter(function (row) { return row.cells[6] === "取消済み"; }).length;
+    function drawCsvBanner() {
+      var latest = ((S().load().csv && S().load().csv.imports) || [])[0];
+      var warn = !latest || date < latest.from || date > latest.to;
+      var when = "";
+      if (latest) {
+        if (latest.at) {
+          var parts = S().jstParts(new Date(latest.at));
+          when = ymdText(parts.ymd) + " " + parts.hour + ":" + parts.minute;
+        } else when = ymdText(latest.importedOn);
+      }
+      var exported = "";
+      if (latest && latest.exportedAt) {
+        var exportedParts = S().jstParts(new Date(latest.exportedAt));
+        exported = "　CSV出力 " + ymdText(exportedParts.ymd) + " " + exportedParts.hour + ":" + exportedParts.minute;
+      }
+      var message = latest
+        ? "最終CSV取込 " + when + exported + "　対象期間 " + ymdText(latest.from) + "〜" + ymdText(latest.to)
+        : "！ CSVは未取込です。未申込の一覧は完全ではありません。";
+      if (latest && warn) message = "！ " + message + "　取込範囲がこの日を覆っていないため、未申込の一覧は完全ではありません。";
+      ctx.font = "400 12px " + font;
+      var lines = pdfWrap(ctx, message, inner - (warn ? 16 : 0));
+      var boxH = 12 + lines.length * 18;
+      if (warn) {
+        ctx.fillStyle = "#fff4cc";
+        ctx.fillRect(margin, y, inner, boxH);
+        ctx.strokeStyle = "#c4a24a";
+        ctx.strokeRect(margin, y, inner, boxH);
+      }
+      ctx.fillStyle = warn ? "#6a4b08" : "#24383d";
+      lines.forEach(function (line, index) {
+        ctx.fillText(line, margin + 8, y + 16 + index * 18);
+      });
+      y += boxH + 12;
+    }
+    openPage({ summary: true });
+    drawTable("① 送迎確定一覧", confirmedColumns, confirmed.map(function (row) { return scheduleRecord(row); }));
+    drawTable("② 送迎未確定一覧", pendingColumns, pending.map(function (row) {
+      return scheduleRecord(row, row.leg.status === "taxi_wait" ? "タクシー案内済み" : "キャンセル待ち");
+    }));
+    openPage();
+    drawCsvBanner();
+    drawTable("③ 送迎予約なし・確認一覧", checkColumns, checkRows);
+    var parts = S().jstParts(new Date());
+    var printed = ymdText(parts.ymd) + " " + parts.hour + ":" + parts.minute + " 出力";
+    contexts.forEach(function (context, index) {
+      context.save();
+      context.setTransform(2, 0, 0, 2, 0, 0);
+      context.fillStyle = "#4d6368";
+      context.font = "400 12px " + font;
+      context.fillText(printed, margin, height - 14);
+      var label = (index + 1) + " / " + pages.length;
+      context.fillText(label, width - margin - context.measureText(label).width, height - 14);
+      context.restore();
     });
     return pages;
   }
@@ -258,8 +658,8 @@
     obj(1, ["<< /Type /Catalog /Pages 2 0 R >>"]);
     obj(2, ["<< /Type /Pages /Count " + count + " /Kids [" + pageIds.map(function (id) { return id + " 0 R"; }).join(" ") + "] >>"]);
     for (var p = 0; p < count; p++) {
-      var content = "q\n595.28 0 0 841.89 0 0 cm\n/Im0 Do\nQ\n";
-      obj(pageIds[p], ["<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Contents " + contentIds[p] + " 0 R /Resources << /XObject << /Im0 " + imageIds[p] + " 0 R >> >> >>"]);
+      var content = "q\n841.89 0 0 595.28 0 0 cm\n/Im0 Do\nQ\n";
+      obj(pageIds[p], ["<< /Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 595.28] /Contents " + contentIds[p] + " 0 R /Resources << /XObject << /Im0 " + imageIds[p] + " 0 R >> >> >>"]);
       obj(contentIds[p], ["<< /Length " + content.length + " >>\nstream\n" + content + "endstream"]);
       obj(imageIds[p], [
         "<< /Type /XObject /Subtype /Image /Width " + canvases[p].width + " /Height " + canvases[p].height + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + images[p].length + " >>\nstream\n",
@@ -280,12 +680,12 @@
   }
   function downloadDayPdf() {
     var date = staffDate();
-    var rows = S().dayBookings(date, ui.cancelled);
+    var rows = S().dayBookings(date, false);
     var bytes = buildPdf(renderPdfPages(date, rows));
     var blob = new Blob([bytes], { type: "application/pdf" });
     var link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = "送迎予約_" + date + ".pdf";
+    link.download = "送迎予定表_" + date + ".pdf";
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -293,7 +693,7 @@
   }
 
   function loginHtml() {
-    return banner() + '<div class="login-wrap"><form class="login-card" data-form="staff" data-kind="login"><p class="eyebrow">OASIS STAFF</p><h1>スタッフログイン</h1><div class="warn-box">デモ用の個人アカウントです。実在するパスワードは使わないでください。本番の認証は未実装です。</div>' +
+    return banner() + '<div class="login-wrap"><form class="login-card" data-form="staff" data-kind="login"><h1>スタッフログイン</h1><div class="warn-box">デモ用の個人アカウントです。実在するパスワードは使わないでください。本番の認証は未実装です。</div>' +
       errorBox() +
       '<div class="field"><div class="label-row">メールアドレス</div><input class="input" name="email" autocomplete="off"></div>' +
       '<div class="field"><div class="label-row">パスワード</div><input class="input" name="pass" type="password" autocomplete="off"></div>' +
@@ -315,13 +715,44 @@
     var date = staffDate();
     var rows = S().dayBookings(date, ui.cancelled);
     var slots = S().daySlots(date);
+
+    var sheet=S().daySheet(date),list=[],open=new Set(),counts={booked:0,alphard:0,waiting:0,taxi_wait:0};
+    var labels={booked:'通常送迎',alphard:'別車両送迎',waiting:'キャンセル待ち',taxi_wait:'タクシー案内済み',open:'未チェックイン',none:'送迎不要',later:'送迎未予約',cancelled:'取消済み',absent:'未申込'};
+    function tag(k){return '<span class="daily-tag '+esc(k)+'">'+esc(labels[k]||k)+'</span>';}
+    function btn(key,val,title){return '<button type="button" data-action="daily" data-key="'+key+'" data-val="'+val+'" aria-pressed="'+((ui[key]||'')===val)+'">'+title+'</button>';}
+    ['pickup','return'].forEach(function(side){
+      ['none','later','cancelled','absent'].forEach(function(k){
+        sheet[side][k].forEach(function(i){
+          var n=i.numbers,b=i.booking,ci=pdfCheckinLabel(n);
+          if(ci==='未完了')open.add(b?b.id:n);
+          list.push({side:side,k:k,n:n,b:b,ci:ci,time:pdfCsvValue(n,side==='pickup'?'outTime':'inTime'),name:b?b.name:pdfCsvValue(n,'name'),vehicle:b?pdfVehicles(b):pdfCsvValue(n,'vehicle')||i.vehicle});
+        });
+      });
+    });
+    rows.forEach(function(r){if(r.leg.status in counts)counts[r.leg.status]++;if(pdfCheckinLabel(pdfNumbers(r.booking))==='未完了')open.add(r.booking.id);});
+    counts.open=open.size;
+    var top='<div class="daily-count">'+Object.keys(counts).map(function(k){return btn('dailyFilter',k,labels[k]+'<strong>'+counts[k]+'件</strong>');}).join('')+'</div><p class="hint">件数を押して絞り込み、もう一度押して解除。未チェックインは下の確認一覧も含み、同じ予約の往復は1件です。</p>';
+    function select(key,title,options){return '<label>'+title+'<select class="select" data-daily="'+key+'"><option value="">すべて</option>'+options.map(function(k){return '<option value="'+k+'"'+(ui[key]===k?' selected':'')+'>'+(labels[k]||k)+'</option>';}).join('')+'</select></label>';}
+    var bottom='<section class="panel daily-list"><h2>送迎予約なし・確認一覧</h2>';
+    if(sheet.csvMissing||sheet.rangeShort)bottom+='<p class="checkin-warn">CSVが未取込または対象期間外のため、未申込の一覧は完全ではありません。</p>';
+    bottom+='<div class="daily-ctrl"><div>'+btn('dailySide','','すべて')+btn('dailySide','pickup','貸出')+btn('dailySide','return','返却')+'</div>'+select('dailyKind','送迎状況',['none','later','cancelled','absent'])+select('dailyCi','チェックイン',['完了','未完了','未確認'])+'</div><div class="table-wrap"><table><thead><tr><th>区分</th><th>レンタカー予定時刻</th><th>氏名</th><th>レンタカー車両番号</th><th>受付番号</th><th>送迎状況</th><th>チェックイン</th><th>操作</th></tr></thead><tbody>';
+    var shown=list.filter(function(r){return (!ui.dailySide||ui.dailySide===r.side)&&(!ui.dailyKind||ui.dailyKind===r.k)&&(!ui.dailyCi||ui.dailyCi===r.ci);}).sort(function(x,y){return (x.time||'99').localeCompare(y.time||'99');});
+    shown.forEach(function(r){
+      var link=r.b?'<a href="#/staff/booking/'+esc(r.b.id)+'">詳細</a>':'<button class="btn ghost small" data-action="daily-new" data-no="'+esc(r.n)+'" data-side="'+r.side+'">手動登録</button>';
+      bottom+='<tr><td>'+(r.side==='pickup'?'貸出':'返却')+'</td><td>'+esc(r.time||'―')+'</td><td>'+esc(r.name||'―')+'</td><td>'+esc(r.vehicle||'―')+'</td><td>'+esc(r.n||'―')+'</td><td>'+tag(r.k)+'</td><td>'+checkinBadge(r.n)+'</td><td>'+link+'</td></tr>';
+    });
+    bottom+=(shown.length?'':'<tr><td colspan="8">該当する予約はありません。</td></tr>')+'</tbody></table></div></section>';
+
     var filtered = rows.filter(function (row) {
+      if(ui.dailyFilter && (ui.dailyFilter==='open'?pdfCheckinLabel(pdfNumbers(row.booking))!=='未完了':row.leg.status!==ui.dailyFilter))return false;
       var blob = (row.booking.name + " " + row.booking.repNo + " " + row.booking.companionNos.join(" ")).toLowerCase();
       return !ui.filter || blob.indexOf(ui.filter.toLowerCase()) >= 0;
     });
-    var html = '<div class="main-head"><div><p class="eyebrow">DAILY BOARD</p><h1>予約・空き</h1></div>' +
-      '<div class="inline"><a class="btn primary" href="#/staff/new">予約を追加</a><div class="date-bar"><button type="button" class="btn ghost small" data-action="shift-day" data-delta="-1">前日</button><input class="input" type="date" name="staffDate" aria-label="表示日" value="' + esc(date) + '"><button type="button" class="btn ghost small" data-action="shift-day" data-delta="1">翌日</button><button type="button" class="btn ghost small" data-action="download-pdf">この日の全予約をPDF出力</button></div></div></div>';
+    var html = '<div class="main-head"><div><h1>予約一覧</h1></div>' +
+      '<div class="inline"><a class="btn primary" href="#/staff/new">予約を追加</a><div class="date-bar"><button type="button" class="btn ghost small" data-action="shift-day" data-delta="-1">前日</button><input class="input" type="date" name="staffDate" aria-label="表示日" value="' + esc(date) + '"><button type="button" class="btn ghost small" data-action="shift-day" data-delta="1">翌日</button><button type="button" class="btn ghost small" data-action="download-pdf">この日の送迎予定表をPDF出力</button></div></div></div>';
     html += errorBox();
+    var pdfDay = S().pdfDemoDate();
+    if (pdfDay && pdfDay !== date) html += '<p class="hint"><button type="button" class="btn ghost small" data-action="pdf-demo-day">PDFの全パターン確認日（' + esc(pdfDay) + '）を開く</button></p>';
     html += '<section class="panel" style="padding:16px;margin-bottom:16px"><h2>受付番号で全登録を検索</h2><p class="sub">この日の送迎一覧とは別に、未予約・送迎不要の登録も探せます。</p><label class="field"><span class="label-row">受付番号</span><input class="input" name="lookup" aria-label="受付番号で全登録を検索" value="' + esc(ui.lookup) + '" placeholder="受付番号"></label>';
     if (ui.lookup) {
       var found = S().searchBookings(ui.lookup);
@@ -331,12 +762,14 @@
       });
     }
     html += "</section>";
-    html += '<div class="day-layout"><section class="panel board-panel"><h2>予約</h2><p class="sub">時刻の早い順です。予約済み、キャンセル待ち、タクシー案内済み、別車両手配済みを含みます。取消済みは下のチェックで表示します。</p><div class="filters"><input class="input" name="filter" aria-label="氏名・受付番号" placeholder="氏名・受付番号" value="' + esc(ui.filter) + '"><label class="check"><input type="checkbox" name="cancelled"' + (ui.cancelled ? " checked" : "") + "> 取消済みも表示</label></div><div class=\"table-wrap\"><table><thead><tr><th>時刻</th><th>区分</th><th>場所</th><th>氏名</th><th>台数</th><th>人数</th><th>受付番号</th><th>状態</th></tr></thead><tbody>";
-    if (!filtered.length) html += '<tr><td colspan="8">この日の予約はありません。</td></tr>';
+    html += top + '<div class="day-layout"><section class="panel board-panel"><h2>送迎予定</h2><p class="sub">時刻の早い順です。待機は未確定です。送迎車番号はレンタカーの車両番号とは別です。</p><div class="filters"><input class="input" name="filter" aria-label="氏名・受付番号" placeholder="氏名・受付番号" value="' + esc(ui.filter) + '"><label class="check"><input type="checkbox" name="cancelled"' + (ui.cancelled ? " checked" : "") + "> 取消済みも表示</label></div><div class=\"table-wrap\"><table><thead><tr><th>時刻</th><th>区分</th><th>場所</th><th>氏名</th><th>送迎車</th><th>人数</th><th>受付番号</th><th>状態</th><th>チェックイン</th><th>登録</th></tr></thead><tbody>";
+    if (!filtered.length) html += '<tr><td colspan="10">該当する送迎予定はありません。</td></tr>';
     filtered.forEach(function (row) {
       var place = row.leg.place === "airport" ? "那覇空港" : "赤嶺駅";
-      var statusLabel = { booked: "予約済み", cancelled: "取消済み", waiting: "キャンセル待ち", taxi_wait: "タクシー案内済み", alphard: "別車両手配済み" }[row.leg.status] || row.leg.status;
-      html += '<tr class="clickable" data-href="#/staff/booking/' + row.booking.id + '"><td>' + esc(row.leg.time) + "</td><td>" + (row.side === "pickup" ? "貸出" : "返却") + "</td><td>" + place + "</td><td>" + esc(row.booking.name) + "</td><td>" + esc(row.leg.vehicles) + "台</td><td>" + esc(row.leg.pax) + "名</td><td>" + esc(row.booking.repNo) + "</td><td>" + esc(statusLabel) + "</td></tr>";
+      var statusLabel = { booked: "予約済み", cancelled: "取消済み", waiting: "未確定", taxi_wait: "タクシー案内済み・未確定", alphard: "別車両送迎手配済み" }[row.leg.status] || row.leg.status;
+      var cars = (row.leg.carNos && row.leg.carNos.length) ? row.leg.carNos.map(function (no) { return "送迎車" + no; }).join(" / ") : ((row.leg.vehicles || "—") + "台");
+      var group = (row.booking.companionNos || []).length ? "団体" : "";
+      html += '<tr class="clickable" data-href="#/staff/booking/' + row.booking.id + '"><td>' + esc(row.leg.time) + "</td><td>" + (row.side === "pickup" ? "貸出" : "返却") + (group ? " / " + group : "") + "</td><td>" + place + "</td><td>" + esc(row.booking.name) + "</td><td>" + esc(row.leg.status==='booked'?cars:row.leg.status==='alphard'?'別車両':'―') + "</td><td>" + esc(row.leg.pax) + "名</td><td>" + esc(row.booking.repNo) + (row.booking.companionNos && row.booking.companionNos.length ? " / " + esc(row.booking.companionNos.join("、")) : "") + "</td><td>" + tag(row.leg.status) + "</td><td>" + checkinBadge(pdfNumbers(row.booking)) + "</td><td>" + esc(sourceLabel(row.booking)) + "</td></tr>";
     });
     html += '</tbody></table></div></section><section class="panel board-panel"><h2>枠ごとの空き</h2><p class="sub">予約済み台数と、これから追加で受け付ける台数です。</p><div class="slots">';
     slots.forEach(function (slot) {
@@ -344,14 +777,15 @@
       html += '<div class="slot ' + cls + '"><div><strong>' + slot.time + '</strong><div class="muted">予約済み' + slot.used + "台 / 追加受付" + slot.open + '台</div></div><div class="slot-free"><div class="free-num">' + slot.open + '</div><div class="muted">' + (slot.hold ? "停止" : slot.open === 0 ? "満枠" : "台まで受付") + "</div></div></div>";
     });
     html += "</div></section></div>";
-    return shell("list", html);
+    return shell("list",html+bottom);
   }
 
   function detailHtml(id) {
     var booking = S().findById(id);
     if (!booking) return shell("list", "<h1>予約が見つかりません。</h1>");
     var emails = S().emailsFor(id);
-    var html = '<div class="main-head"><div><p class="eyebrow">BOOKING</p><h1>' + esc(booking.name) + '</h1><p class="lead">代表 ' + esc(booking.repNo) + "</p></div><div class=\"inline\"><a class=\"btn ghost\" href=\"#/staff\">一覧へ</a><a class=\"btn primary\" href=\"#/staff/booking/" + esc(id) + "/edit\">内容を変更</a></div></div>";
+    var html = '<div class="main-head"><div><h1>' + esc(booking.name) + '</h1><p class="lead">代表 ' + esc(booking.repNo) + "</p></div><div class=\"inline\"><a class=\"btn ghost\" href=\"#/staff\">一覧へ</a><a class=\"btn primary\" href=\"#/staff/booking/" + esc(id) + "/edit\">内容を変更</a></div></div>";
+    if (booking.legacySplit) html += '<p class="hint">この予約は、同じ方向に複数の時刻が残る以前の登録です。自動ではまとめません。サンプルデータに戻すと、この表示は消えます。</p>';
     html += errorBox();
     html += '<div class="detail-grid"><div class="detail-col">';
     html += '<div class="detail-block">' + sideDetail(booking, "pickup") + cancelButton(booking, "pickup") + "</div>";
@@ -361,7 +795,9 @@
       line("代表受付番号", booking.repNo) + line("同行受付番号", booking.companionNos.join("、") || "なし") +
       line("メール", booking.email) + line("電話", booking.phoneCc + " " + booking.phone) +
       line("貸出日", ymdText(booking.outDate)) + line("返却日", ymdText(booking.inDate)) +
-      line("備考", booking.note || "なし") + line("記録", booking.source === "staff" ? "スタッフ登録" : (booking.consentAt ? "お客さまの同意あり" : "同意なし")) +
+      line("備考", booking.note || "なし") + line("登録経路", booking.source === "staff" ? "スタッフによる手動登録" : "お客さまによる登録") +
+      '<div class="line"><span>チェックイン</span><strong>' + checkinBadge([booking.repNo].concat(booking.companionNos || []).filter(Boolean).join("、")) + "</strong></div>" +
+      (booking.source === "staff" && S().checkinStatus([booking.repNo].concat(booking.companionNos || []).join("、")) !== "done" ? '<div class="warn-box"><p>オンラインチェックインが完了していません。<br>送迎予約の登録は可能ですが、お客さまによるチェックインが別途必要です。</p></div>' : "") +
       '<p><a href="#/r/' + esc(booking.token) + '">お客さま向けの確認リンク</a></p></div></section>';
     html += '<section class="panel"><h2>変更・取消履歴</h2><p class="audit-jump"><a href="#/staff/booking/' + esc(id) + '/audit">この予約の操作履歴</a></p><ul class="history">' + booking.history.map(function (item) {
       return "<li><span class=\"muted\">" + esc(jstWhen(item.at)) + "</span><br>" + esc(item.message) + "</li>";
@@ -434,23 +870,24 @@
     if (leg.status === "not_needed") html += "<p>送迎不要です。枠は使っていません。</p>";
     else if (leg.status === "later") html += "<p>未予約です。枠は使っていません。</p>";
     else if (leg.details && leg.details.length) {
-      leg.details.forEach(function (detail, index) {
-        var where = detail.place === "airport" ? "那覇空港" : detail.place === "akamine" ? "赤嶺駅" : "—";
-        html += "<h3>送迎" + (index + 1) + " / " + esc(labels[detail.status] || detail.status) + "</h3>";
-        html += line("日時", ymdText(detail.date) + " " + (detail.time || ""));
-        html += line(side === "pickup" ? "お迎え場所" : "送迎先", where);
-        html += line("人数", (detail.pax != null ? detail.pax : "—") + "名");
-        html += line("荷物", (detail.luggage != null ? detail.luggage : "—") + "個");
-        if (detail.flightNo) html += line("到着便", detail.flightNo + " / " + ymdText(detail.flightDate) + " " + detail.flightTime);
-        if (side === "return" && detail.time) html += '<p class="hint">出発 ' + esc(detail.time) + "。10分前までの来店を案内します。</p>";
-        if (detail.status === "booked" || detail.status === "waiting" || detail.status === "taxi_wait" || detail.status === "alphard") {
-          html += '<p><button type="button" class="btn danger small" data-action="staff-cancel-detail" data-token="' + esc(booking.token) + '" data-side="' + side + '" data-detail="' + esc(detail.id) + '">この1台を取り消す</button></p>';
-        }
-        if (detail.status === "waiting" || detail.status === "taxi_wait") {
-          html += '<p class="hint">別車両は通常のハイエース枠を使いません。定員と荷物はハイエースと同じと扱わず、スタッフが確認してください。貸出車を空港へ届ける操作ではありません。</p>';
-          html += '<p><button type="button" class="btn ghost small" data-action="alphard" data-id="' + esc(booking.id) + '" data-detail="' + esc(detail.id) + '">別車両送迎手配済みにする</button></p>';
-        }
-      });
+      var head = leg.details.filter(function (detail) { return detail.status !== "cancelled"; })[0] || leg.details[0];
+      var where = head.place === "airport" ? "那覇空港" : head.place === "akamine" ? "赤嶺駅" : "—";
+      html += line("日時", ymdText(head.date) + " " + (head.time || ""));
+      html += line(side === "pickup" ? "お迎え場所" : "送迎先", where);
+      html += line("人数", (leg.pax != null ? leg.pax : "—") + "名");
+      html += line("荷物", (leg.luggage != null ? leg.luggage : "—") + "個");
+      html += line("送迎車", leg.details.filter(function (detail) { return detail.status !== "cancelled"; }).map(function (detail) {
+        return detail.carNo ? "送迎車" + detail.carNo : (labels[detail.status] || detail.status);
+      }).join(" / ") || "—");
+      if (head.flightNo) html += line("到着便", head.flightNo + " / " + ymdText(head.flightDate) + " " + head.flightTime);
+      if (side === "return" && head.time) html += '<p class="hint">出発 ' + esc(head.time) + "。10分前までの来店を案内します。</p>";
+      if (head.status === "booked" || head.status === "waiting" || head.status === "taxi_wait" || head.status === "alphard") {
+        html += '<p><button type="button" class="btn danger small" data-action="staff-cancel-detail" data-token="' + esc(booking.token) + '" data-side="' + side + '" data-detail="' + esc(head.id) + '">この方向の送迎を取り消す</button></p>';
+      }
+      if (head.status === "waiting" || head.status === "taxi_wait") {
+        html += '<p class="hint">別車両は通常のハイエース枠を使いません。定員と荷物はハイエースと同じと扱わず、スタッフが確認してください。貸出車を空港へ届ける操作ではありません。</p>';
+        html += '<p><button type="button" class="btn ghost small" data-action="alphard" data-id="' + esc(booking.id) + '" data-detail="' + esc(head.id) + '">別車両送迎手配済みにする</button></p>';
+      }
     } else {
       html += '<div class="when-main"><span>' + esc(ymdText(leg.date)) + '</span><span class="clock">' + esc(leg.time) + "</span></div>";
       html += line(side === "pickup" ? "お迎え場所" : "送迎先", place);
@@ -478,7 +915,7 @@
       if (a.detail.time !== b.detail.time) return a.detail.time < b.detail.time ? -1 : 1;
       return a.booking.createdAt < b.booking.createdAt ? -1 : 1;
     });
-    var html = '<div class="main-head"><div><p class="eyebrow">WAITLIST</p><h1>待機一覧</h1><p class="lead">希望日時が同じ申込は、受け付けた順が基本です。2台は必要な枠が両方空いたときだけまとめて繰り上げます。</p></div></div>';
+    var html = '<div class="main-head"><div><h1>待機一覧</h1><p class="lead">希望日時が同じ申込は、受け付けた順が基本です。2台は必要な枠が両方空いたときだけまとめて繰り上げます。</p></div></div>';
     html += '<div class="table-wrap panel"><table><thead><tr><th>希望日時</th><th>順序</th><th>区分</th><th>氏名</th><th>人数</th><th>荷物</th><th>状態</th></tr></thead><tbody>';
     if (!rows.length) html += '<tr><td colspan="7">待機はありません。</td></tr>';
     rows.forEach(function (row, index) {
@@ -492,7 +929,7 @@
   function intervalHtml() {
     var plans = S().intervals();
     var preview = ui.intervalPreview || null;
-    var html = '<div class="main-head"><div><p class="eyebrow">INTERVAL</p><h1>時間間隔</h1><p class="lead">初期値は9:00開始、40分間隔、最終19:40です。将来の期間だけを変更できます。予約・待機・別車両手配がある日は上書きしません。</p></div></div>' + errorBox();
+    var html = '<div class="main-head"><div><h1>時間間隔</h1><p class="lead">初期値は9:00開始、40分間隔、最終19:40です。将来の期間だけを変更できます。予約・待機・別車両手配がある日は上書きしません。</p></div></div>' + errorBox();
     html += '<form class="panel" style="padding:16px" data-form="staff" data-kind="interval"><div class="grid-2"><div class="field"><div class="label-row">開始日</div><input class="input" type="date" name="from" value="' + esc(preview ? preview.from : "") + '"></div><div class="field"><div class="label-row">終了日</div><input class="input" type="date" name="to" value="' + esc(preview ? preview.to : "") + '"></div></div>';
     html += '<div class="field"><div class="label-row">間隔</div><select class="select" name="step"><option value="30">30分（最終20:00）</option><option value="40" selected>40分（最終19:40）</option><option value="50">50分（最終19:50）</option></select></div>';
     html += '<div class="actions row"><button class="btn ghost" type="submit" name="intent" value="preview">時刻をプレビュー</button><button class="btn primary" type="submit" name="intent" value="save">この期間で保存</button></div></form>';
@@ -520,8 +957,9 @@
     if (!booking) return shell("list", "<h1>予約が見つかりません。</h1>");
     if (!ui.edit || ui.edit.id !== id) ui.edit = fromBooking(booking);
     var data = ui.edit;
-    var html = '<div class="main-head"><div><p class="eyebrow">EDIT</p><h1>予約の変更</h1><p class="lead">空きを確保できない変更は保存せず、元の予約を残します。減車や受付停止で既存の予約が消えることはありません。</p></div></div>' + errorBox();
+    var html = '<div class="main-head"><div><h1>予約の変更</h1><p class="lead">空きを確保できない変更は保存せず、元の予約を残します。締切後に将来の日時へ動かすときは、内部用の対応理由が必要です。</p></div></div>' + errorBox();
     html += '<form class="panel" style="padding:16px" data-form="staff" data-kind="edit">' + contactFields(data) + legEditor("pickup", "貸出時", data, booking.outDate) + legEditor("return", "返却時", data, booking.inDate);
+    html += '<div class="field"><div class="label-row">対応理由（内部）</div><textarea class="textarea" name="staffReason">' + esc(data.staffReason || "") + "</textarea></div>";
     html += '<p class="hint">保存時に、貸出と返却を合わせた台数が収まるかを確認します。</p><div class="actions row"><a class="btn ghost" href="#/staff/booking/' + esc(id) + '">戻る</a><button class="btn primary" type="submit">変更を保存</button></div></form>';
     return shell("list", html);
   }
@@ -561,7 +999,8 @@
     var html = '<section class="section-card"><h2>' + title + "</h2>";
     if (withStatus !== false) html += '<div class="field"><div class="label-row">送迎の状態</div><select class="select" name="' + side + 'Status">' + statusOptions(status) + "</select></div>";
     html += '<div class="field"><div class="label-row">' + (side === "pickup" ? "お迎え場所" : "送迎先") + '</div><select class="select" name="' + side + 'Place"><option value="airport"' + (data[side + "Place"] === "airport" ? " selected" : "") + '>那覇空港</option><option value="akamine"' + (data[side + "Place"] === "akamine" ? " selected" : "") + ">モノレール赤嶺駅</option></select></div>";
-    html += '<div class="field"><div class="label-row">送迎車の利用台数</div><select class="select" name="' + side + 'Vehicles"><option value="1"' + (String(data[side + "Vehicles"]) === "1" ? " selected" : "") + '>1台</option><option value="2"' + (String(data[side + "Vehicles"]) === "2" ? " selected" : "") + ">2台</option></select><p class=\"hint\">レンタカーの予約台数ではありません。</p></div>";
+    var judged = S().carsForPax(data[side + "Pax"]);
+    html += '<p class="hint">' + (judged ? "人数から送迎車は" + judged + "台です。2台は同じ時刻に空きが2台分あるときだけ確定します。レンタカーの車両番号ではありません。" : "19名以上は、この画面では確定できません。店舗相談として扱ってください。") + "</p>";
     html += '<div class="split"><div class="field"><div class="label-row">利用人数</div><input class="input" type="number" min="1" name="' + side + 'Pax" value="' + esc(data[side + "Pax"] || "") + '"></div><div class="field"><div class="label-row">大きな荷物</div><input class="input" type="number" min="0" name="' + side + 'Luggage" value="' + esc(data[side + "Luggage"] == null ? "0" : data[side + "Luggage"]) + '"></div></div>';
     html += '<div class="field"><div class="label-row">' + (side === "return" ? "返却送迎の予約時刻" : "お迎え時刻") + '</div><select class="select" name="' + side + 'Time">' + timeOptions(data[side + "Time"]) + "</select>";
     if (date && data[side + "Time"]) {
@@ -578,8 +1017,15 @@
   function newHtml() {
     if (!ui.newKey) ui.newKey = "staff-" + Date.now().toString(36) + Math.random().toString(36).slice(2);
     var data = ui.create || { phoneCc: "+81", pickupChoice: "book", returnChoice: "book", pickupPlace: "airport", returnPlace: "airport", pickupVehicles: "1", returnVehicles: "1", pickupLuggage: "0", returnLuggage: "0" };
-    var html = '<div class="main-head"><div><p class="eyebrow">NEW</p><h1>手動登録</h1><p class="lead">電話受付などで使います。空きと受付番号の重複を確認してから保存します。</p></div></div>' + errorBox();
+    var html = '<div class="main-head"><div><h1>手動登録</h1><p class="lead">電話受付などで使います。空きと受付番号の重複を確認してから保存します。締切後の将来日時には、内部用の対応理由が必要です。</p></div></div>' + errorBox();
     html += '<form class="panel" style="padding:16px" data-form="staff" data-kind="new">' + contactFields(data);
+    if (data.repNo) {
+      var checkinNow = S().checkinStatus(data.repNo);
+      html += checkinNow === "done"
+        ? '<p class="hint">チェックイン状況：' + checkinBadge(data.repNo) + "</p>"
+        : '<div class="warn-box"><p>チェックイン状況：' + checkinBadge(data.repNo) + '</p><p>オンラインチェックインが完了していません。<br>送迎予約の登録は可能ですが、お客さまによるチェックインが別途必要です。</p></div>';
+    }
+    html += '<div class="field"><div class="label-row">対応理由（内部）</div><textarea class="textarea" name="staffReason">' + esc(data.staffReason || "") + "</textarea><p class=\"hint\">お客さま画面とお客さま向けメールには出しません。</p></div>";
     html += choiceBlock("pickup", "貸出時の送迎", data.pickupChoice) + legEditor("pickup", "貸出時の内容", aliasNew(data, "pickup"), data.outDate, false);
     html += choiceBlock("return", "返却時の送迎", data.returnChoice) + legEditor("return", "返却時の内容", aliasNew(data, "return"), data.inDate, false);
     html += '<button class="btn primary" type="submit">登録する</button></form>';
@@ -739,7 +1185,7 @@
   function capacityHtml() {
     var data = ui.cap || capacityDefaults();
     var preview = buildCapacityPreview(data);
-    var html = '<div class="main-head"><div><p class="eyebrow">CAPACITY</p><h1>受付枠の停止・再開</h1><p class="lead">日時・日・期間ごとに、これから新規に受け付ける台数を0・1・2台から選べます。予約済みの送迎は自動では取り消しません。</p></div></div>';
+    var html = '<div class="main-head"><div><h1>受付枠の停止・再開</h1><p class="lead">日時・日・期間ごとに、これから新規に受け付ける台数を0・1・2台から選べます。予約済みの送迎は自動では取り消しません。</p></div></div>';
     html += '<div class="cap-layout"><section class="panel cap-card"><h2>変更する範囲と台数</h2>';
     if (ui.errors.length) html += '<div class="cap-fields" style="padding-bottom:0"><div class="error-summary"><ul>' + ui.errors.map(function (item) { return "<li>" + esc(je(item)) + "</li>"; }).join("") + "</ul></div></div>";
     var modeHint = data.mode === "range"
@@ -815,27 +1261,69 @@
   }
 
   function csvHtml() {
-    var image = S().csvImage();
-    var labels = { match: "一致", check: "要確認", missing: "未確認", unimported: "未確認" };
-    var html = '<div class="main-head"><div><p class="eyebrow">CSV IMAGE</p><h1>自動照合の画面イメージ</h1></div></div>';
-    html += '<div class="warn-box">' + esc(image.note || "") + " 不一致でも送迎は自動で取り消しません。再取込は表示時刻だけを更新し、予約・待機順・別車両の手配は変えません。</div>";
-    html += '<p><button type="button" class="btn ghost" data-action="csv-reload">サンプル照合を再表示</button></p>';
-    html += '<form class="panel" style="padding:16px" onsubmit="return false"><div class="field"><div class="label-row">CSVファイル</div><input class="input" type="file" disabled><p class="hint">このモックではファイルを読み込みません。下の表は架空データです。</p></div></form>';
-    html += '<p>画面イメージ上の確認時刻：' + esc(image.takenAt.ymd + " " + image.takenAt.hour + ":" + image.takenAt.minute) + "（日本時間） / 予約件数 " + image.bookingCount + " 件。この画面を開いても件数は変わりません。</p>";
-    html += '<div class="table-wrap panel"><table><thead><tr><th>貸渡No</th><th>種別</th><th>貸渡状況</th><th>照合の貸出日</th><th>予約の貸出日</th><th>照合の返却日</th><th>予約の返却日</th><th>出発/返却時刻</th><th>結果</th><th>理由</th></tr></thead><tbody>';
-    image.rows.forEach(function (row) {
-      var outDiff = row.csvOut && row.bookingOut && row.csvOut !== row.bookingOut;
-      var inDiff = row.csvIn && row.bookingIn && row.csvIn !== row.bookingIn;
-      var who = row.bookingId ? '<a href="#/staff/booking/' + esc(row.bookingId) + '">' + esc(row.no) + "</a>" : esc(row.no);
-      html += "<tr><td>" + who + "</td><td>" + esc(row.rentalType || row.role || "") + "</td><td>" + esc(row.rentalStatus || "") + '</td><td class="' + (outDiff ? "diff" : "") + '">' + esc(ymdText(row.csvOut)) + '</td><td class="' + (outDiff ? "diff" : "") + '">' + esc(ymdText(row.bookingOut)) + '</td><td class="' + (inDiff ? "diff" : "") + '">' + esc(ymdText(row.csvIn)) + '</td><td class="' + (inDiff ? "diff" : "") + '">' + esc(ymdText(row.bookingIn)) + "</td><td>" + esc((row.outTime || "—") + " / " + (row.inTime || "—")) + '</td><td><span class="tag' + (row.result === "match" ? "" : " warn") + '">' + (labels[row.result] || row.result) + "</span></td><td>" + esc(row.reason || "—") + (row.customerNote ? "<br>" + esc(row.customerNote) : "") + "</td></tr>";
+    var state = S().load(), samples = S().csvSamples(), last = state.csv.imports[0];
+    var day = S().jstParts(S().nowDate()).ymd, pending = samples[ui.csvPending];
+    var html = '<div class="csv-ui"><h1>レンタカー予約情報の取込・照合</h1><p>毎日、レンタカー侍から出力した最新のCSVを取り込んでください。送迎予約との照合と、対象のお客さまへのメール案内を自動で行います。</p>';
+    var done = last && last.importedOn === day;
+    function metric(title, value) { return '<div><small>'+esc(title)+'</small><strong>'+esc(String(value))+'</strong></div>'; }
+    html += '<section class="panel"><h2>本日の取込状況 <span class="'+(done?'ok':'due')+'">'+(done?'取込済み':'未取込')+'</span></h2><div class="csv-grid">'+metric('本日（日本時間）',day)+metric('最終取込日（デモ）',last?last.importedOn:'―')+metric('対象期間',last?last.from+' ～ '+last.to:'―')+metric('取込件数',last?last.rows+'件':'―')+'</div>';
+    if(last && last.at) html+='<p class="hint">操作記録日時　'+esc(jstWhen(last.at))+'</p>';
+    html+='</section><section class="panel"><h2>① CSVファイルを取り込む</h2>';
+    if(!pending){
+      html+='<form data-form="staff" data-kind="csv"><label for="csv-choice">練習用のCSVを選択してください</label><div class="csv-select"><select id="csv-choice" class="select" required name="sample"><option value="">サンプルファイルを選択</option>';
+      var names={first:'初回の照合',same:'同日の再取込',next:'翌日の再照合',bad:'形式エラーの確認',stale:'古いデータの確認'};
+      Object.keys(samples).forEach(function(id){var r=samples[id];html+='<option value="'+esc(id)+'">'+esc((r.importedOn||'不正形式')+'_'+id+'.csv　'+(names[id]||r.label))+'</option>';});
+      html+='</select><button class="btn primary" type="submit">取込内容を確認する</button></div></form>';
+    } else {
+      html+='<h3>予約情報を取り込みますか？</h3><p>'+esc(pending.label)+'　'+esc(pending.importedOn||'日付不明')+'　'+(pending.rows||[]).length+'件　対象期間 '+esc(pending.from||'―')+' ～ '+esc(pending.to||'―')+'</p>';
+      var invalid=pending.error || (last && pending.importedOn<last.importedOn);
+      html+=invalid?'<div class="warn-box">'+(pending.error?'必要な列が不足しています。':'前回より古いデータです。')+' 別のCSVを選択してください。</div>':'<p>取込後に受付番号と貸出・返却日を照合し、再照合待ちの予約も確認します。送迎予約は自動で取り消しません。</p><p class="csv-info"><strong>本番では対象のお客さまへ自動でメールを送ります。</strong><br>日付が一致しない方への確認依頼と、貸出3日前から前日までの未チェックインの方へのご案内です。</p>';
+      html+='<div class="csv-buttons"><button type="button" class="btn ghost" data-action="csv-back">キャンセル</button>'+(invalid?'':'<button type="button" class="btn primary" data-action="csv-apply" data-sample="'+esc(ui.csvPending)+'">取り込みを実行する</button>')+'</div>';
+    }
+    html+='<p class="hint">モックでは架空のCSVを使い、メールはプレビューのみ作成します。</p><details><summary>サンプルの試し方</summary>初回の照合 → 同日の再取込 → 翌日の再照合の順でお試しください。日付は各サンプルの取込日を使います。実ファイルは読み込みません。</details></section>';
+    var report=last && last.report;
+    html+='<section class="panel"><h2>② 照合結果</h2>';
+    if(!report) return shell("csv",html+'<p>新しくCSVを取り込むと、対応が必要な予約と再照合待ちの予約が表示されます。</p></section><section class="panel"><h2>③ 自動メールの処理結果</h2><a href="#/staff/mail">メール送信履歴を確認する</a></section></div>');
+    var groups={staff:[],rematch:[],matched:[],dateMismatch:[],other:[]};
+    var labels={matched:'照合済み',staff:'再照合でも番号なし。侍の予約を確認',rematch:'翌日以降の取込時に自動で再照合',rangeShort:'対象期間外。CSVの出力範囲を確認',dateMismatch:'貸出日または返却日が不一致',noShuttle:'送迎登録なし',excluded:'照合対象外'};
+    var issues={staff:'メールアドレスを確認',sameDay:'当日貸出。チェックイン状況を確認',failed:'案内作成失敗。メール履歴を確認'};
+    report.results.forEach(function(r){
+      var n=report.notices.find(function(x){return x.no===r.no;});
+      var reason=labels[r.result]||'詳細を確認';
+      var key=groups[r.result]?r.result:'other';
+      if(r.result==='excluded') reason+='（'+(r.type==='点検'?r.type:r.status||r.type)+'）';
+      if(r.result==='rangeShort'||r.result==='rentalCancelled')key='staff';
+      if(r.result==='rentalCancelled')reason='取消・削除等の登録あり。送迎の扱いを確認';
+      if(n && issues[n.outcome]){key='staff';reason+=' ／ '+issues[n.outcome];}
+      groups[key].push({row:r,reason:reason});
+    });
+    html+='<p>'+esc(last.importedOn)+' 取込分 ・ 受付番号ごとに対応が必要な項目を優先して表示します。</p><div class="csv-grid">'+metric('スタッフ確認',groups.staff.length+'件')+metric('再照合待ち',groups.rematch.length+'件')+metric('日付不一致',groups.dateMismatch.length+'件')+metric('照合済み',groups.matched.length+'件')+'</div>';
+    function list(items){
+      if(!items.length)return '<p>該当する予約はありません。</p>';
+      return '<div class="table-wrap"><table><thead><tr><th>受付番号</th><th>氏名</th><th>内容・対応</th><th>チェックイン</th><th>操作</th></tr></thead><tbody>'+items.map(function(i){
+        var r=i.row,b=state.bookings.find(function(x){return x.id===r.bookingId;});
+        return '<tr><td>'+esc(r.no||'―')+'</td><td>'+esc((b&&b.name)||r.name||'―')+'</td><td>'+esc(i.reason)+'</td><td>'+checkinBadge(r.no)+'</td><td>'+(b?'<a href="#/staff/booking/'+esc(b.id)+'">詳細を確認</a>':'侍で確認')+'</td></tr>';
+      }).join('')+'</tbody></table></div>';
+    }
+    html+='<h3>スタッフの確認が必要な予約（'+groups.staff.length+'件）</h3>'+list(groups.staff)+'<h3>自動で再照合する予約（'+groups.rematch.length+'件）</h3><p class="hint">現在、スタッフの対応は不要です。</p>'+list(groups.rematch);
+    ['dateMismatch','matched','other'].forEach(function(k){html+='<details><summary>'+({dateMismatch:'日付不一致',matched:'照合済み',other:'送迎登録なし・照合対象外'})[k]+'（'+groups[k].length+'件）</summary>'+list(groups[k])+'</details>';});
+    html+='</section><section class="panel"><h2>③ 自動メールの処理結果</h2><p>今回の取込で新しく作成したメールです。外部には送信していません。</p><div class="table-wrap"><table><thead><tr><th>通知内容</th><th>プレビュー作成</th><th>失敗</th></tr></thead><tbody>';
+    ['checkinNotice','dateMismatch'].forEach(function(k){var m=report.mail.filter(function(x){return x.kind===k;});var f=m.filter(function(x){return x.status==='failed';}).length;html+='<tr><td>'+(k==='checkinNotice'?'オンラインチェックインのご案内':'予約内容の確認依頼（日付不一致）')+'</td><td>'+(m.length-f)+'件</td><td>'+f+'件</td></tr>';});
+    return shell('csv',html+'</tbody></table></div><p><a href="#/staff/mail">メール送信履歴・プレビューを確認する</a></p></section></div>');
+  }
+
+  function checkinsHtml() {
+    var html = '<div class="main-head"><div><h1>チェックイン</h1></div></div><div class="table-wrap panel"><table><thead><tr><th>完了</th><th>代表</th><th>対象番号</th><th>言語</th><th>文面版</th><th>送迎</th></tr></thead><tbody>';
+    S().checkins().forEach(function (record) {
+      html += "<tr><td>" + esc(jstWhen(record.consentAt)) + "</td><td>" + esc(record.repNo) + " " + esc(record.name) + "</td><td>" + esc((record.numbers || []).join("、")) + "</td><td>" + esc(record.lang) + "</td><td>" + esc(record.textVersion) + "</td><td>" + (record.useShuttle ? "利用" : "不要") + "</td></tr>";
     });
     html += "</tbody></table></div>";
-    return shell("csv", html);
+    return shell("checkins", html);
   }
 
   function mailListHtml() {
     var emails = S().allEmails();
-    var html = '<div class="main-head"><div><p class="eyebrow">MAIL PREVIEW</p><h1>メールプレビュー</h1><p class="lead">実際には送信していません。失敗させても予約は消えず、再送しても枠は増えません。</p></div></div>' + errorBox();
+    var html = '<div class="main-head"><div><h1>メールプレビュー</h1><p class="lead">実際には送信していません。失敗させても予約は消えず、再送しても枠は増えません。</p></div></div>' + errorBox();
     var state = S().load();
     html += '<label class="check"><input type="checkbox" data-action="fail-next"' + (state.failNextMail ? " checked" : "") + "> 次のメール作成を失敗させる</label>";
     html += '<div class="table-wrap panel"><table><thead><tr><th>時刻</th><th>種類</th><th>宛先</th><th>件名</th><th>状態</th></tr></thead><tbody>';
@@ -848,7 +1336,7 @@
   function mailHtml(id) {
     var mail = S().allEmails().filter(function (item) { return item.id === id; })[0];
     if (!mail) return shell("mail", "<h1>メールが見つかりません。</h1>");
-    var html = '<div class="main-head"><div><p class="eyebrow">PREVIEW</p><h1>' + esc(mail.subject) + "</h1></div><a class=\"btn ghost\" href=\"#/staff/mail\">一覧へ</a></div>" + errorBox();
+    var html = '<div class="main-head"><div><h1>' + esc(mail.subject) + "</h1></div><a class=\"btn ghost\" href=\"#/staff/mail\">一覧へ</a></div>" + errorBox();
     var match = S().mailMatchesBooking(mail.id);
     html += '<article class="mail-card"><p>作成：' + esc(jstWhen(mail.createdAt)) + "</p><p>宛先：" + esc(mail.to) + "</p><p>状態：" + (mail.status === "sent" ? "送信済み（プレビュー）" : "失敗") + "</p><pre>" + linkify(mail.body) + "</pre>";
     if (!match.current) html += '<div class="warn-box"><p>このメールは、いまの予約内容または宛先と違います。当時の文面を再送するか、最新の内容で案内を作ります。</p></div><div class="inline"><button type="button" class="btn ghost" data-action="resend-ask" data-id="' + esc(mail.id) + '">当時のメールを再送</button><button type="button" class="btn primary" data-action="send-latest" data-id="' + esc(mail.id) + '">最新の案内を送る</button></div>';
@@ -873,7 +1361,7 @@
     "booking.create": "予約の登録", "booking.add": "送迎の追加", "booking.update": "予約の変更", "booking.cancel": "予約の取消",
     "wait.accept": "キャンセル待ちの受付", "capacity.change": "受付枠の変更", "interval.change": "時間間隔の変更",
     "vehicle.assign": "別車両での送迎手配", "csv.preview": "CSV取込", "mail.resend": "メール再送", "mail.latest": "最新案内の送信",
-    "account.invite": "アカウントの招待", "account.activate": "利用開始", "account.suspend": "利用停止", "account.role": "権限変更",
+    "account.resend":"招待の再送", "account.invite": "アカウントの招待", "account.activate": "利用開始", "account.suspend": "利用停止", "account.role": "権限変更",
     "account.password": "パスワード再設定", "login.ok": "ログイン成功", "login.fail": "ログイン失敗", "logout": "ログアウト",
     "promote.run": "繰上げ", "taxi.run": "タクシー案内", "audit.purge": "保存期間の管理処理"
   };
@@ -896,7 +1384,7 @@
   function auditHtml(bookingId) {
     var q = auditQuery();
     var staff = S().staffList();
-    var html = '<div class="main-head"><div><p class="eyebrow">AUDIT</p><h1>' + (bookingId ? "この予約の操作履歴" : "操作履歴") + '</h1></div></div>';
+    var html = '<div class="main-head"><div><h1>' + (bookingId ? "この予約の操作履歴" : "操作履歴") + '</h1></div></div>';
     html += '<div class="warn-box">履歴の編集と削除はできません。このブラウザーの保存データは開発者ツールから変更できます。本番の改ざん防止ではありません。</div>';
     if (!bookingId) {
       html += '<form data-form="staff" data-kind="audit" class="panel" style="padding:16px;margin:12px 0">';
@@ -917,7 +1405,7 @@
     var row = S().auditById(id);
     if (!row) return shell("audit", "<h1>履歴が見つかりません。</h1>");
     var who = row.actorName || (row.actorType === "customer" ? "お客さま" : row.actorType === "system" ? "システム" : "特定できない");
-    var html = '<div class="main-head"><div><p class="eyebrow">AUDIT</p><h1>' + esc(AUDIT_LABELS[row.action] || row.action) + '</h1></div><a class="btn ghost" href="#/staff/audit">一覧へ</a></div>';
+    var html = '<div class="main-head"><div><h1>' + esc(AUDIT_LABELS[row.action] || row.action) + '</h1></div><a class="btn ghost" href="#/staff/audit">一覧へ</a></div>';
     html += '<section class="panel"><div class="panel-body">';
     html += "<p>履歴ID：" + esc(row.id) + "</p><p>日時：" + esc(S().formatJst(new Date(row.at))) + "</p><p>操作者：" + esc(who) + (row.actorId ? " / " + esc(row.actorId) : "") + "</p>";
     html += "<p>結果：" + (row.ok ? "成功" : "失敗") + "</p><p>内容：" + esc(row.summary) + "</p>";
@@ -930,23 +1418,64 @@
   function accountsHtml() {
     var me = sessionStaff();
     if (!me || me.role !== "admin") return shell("accounts", '<h1>スタッフアカウント</h1><div class="warn-box">この操作は管理責任者だけが実行できます。</div>');
-    var html = '<div class="main-head"><div><p class="eyebrow">ACCOUNTS</p><h1>スタッフアカウント</h1></div></div>';
-    html += errorBox();
-    html += '<div class="warn-box">招待メールは送信しません。表示される初期パスワードは、この画面だけのデモです。</div>';
-    if (ui.demoPassword) html += '<div class="warn-box">招待したアカウントのデモ用初期パスワード：' + esc(ui.demoPassword) + "</div>";
-    html += '<form data-form="staff" data-kind="invite" class="panel" style="padding:16px;margin:12px 0"><h2>招待</h2><div class="pair"><div class="field"><label class="label-row">氏名</label><input class="input" name="name"></div><div class="field"><label class="label-row">メールアドレス</label><input class="input" name="email" placeholder="name.demo@example.com"></div></div><button class="btn primary" type="submit">招待する</button></form>';
-    html += '<div class="table-wrap"><table><thead><tr><th>氏名</th><th>メール</th><th>権限</th><th>状態</th><th></th></tr></thead><tbody>';
-    S().staffList().forEach(function (staff) {
-      var status = staff.status === "active" ? "利用開始済み" : staff.status === "invited" ? "招待中" : "停止";
-      html += "<tr><td>" + esc(staff.name) + "</td><td>" + esc(staff.email) + "</td><td>" + (staff.role === "admin" ? "管理責任者" : "スタッフ") + "</td><td>" + status + "</td><td>";
-      if (staff.status === "invited") html += '<button type="button" class="btn ghost small" data-action="activate-staff" data-id="' + esc(staff.id) + '">利用開始</button> ';
-      if (staff.status !== "suspended") html += '<button type="button" class="btn ghost small" data-action="suspend-ask" data-id="' + esc(staff.id) + '">利用停止</button> ';
-      html += '<form data-form="staff" data-kind="role" data-id="' + esc(staff.id) + '" class="inline"><select class="select" name="role"><option value="staff"' + (staff.role === "staff" ? " selected" : "") + '>スタッフ</option><option value="admin"' + (staff.role === "admin" ? " selected" : "") + '>管理責任者</option></select><button class="btn ghost small" type="submit">権限を変更</button></form>';
-      html += "</td></tr>";
+    var people = S().staffList();
+    var html = '<h1>スタッフアカウント管理</h1><p>スタッフの追加や権限の変更、利用停止・再開ができます。</p>' + errorBox();
+    html += '<div class="ac-panel"><label for="ac-search">スタッフ検索</label><input class="input" id="ac-search" type="search" placeholder="氏名・メールアドレスで検索" value="'+esc(ui.accountQuery||"")+'"></div>';
+    html += '<section class="panel ac-panel"><div class="ac-row"><h2>スタッフ一覧</h2><button class="btn primary" data-action="ac-open">＋ スタッフを追加</button></div>';
+    html += '<div class="table-wrap"><table><thead><tr><th>氏名</th><th>メールアドレス</th><th>権限</th><th>利用状態</th><th>操作</th></tr></thead><tbody>';
+    people.forEach(function(p){
+      html += '<tr><td>'+esc(p.name)+(me.id===p.id?'（自分）':'')+'</td><td>'+esc(p.email)+'</td><td>'+roleName(p.role)+'</td><td>'+accountBadge(p)+'</td><td><button class="btn ghost small" data-action="ac-open" data-id="'+esc(p.id)+'">編集</button></td></tr>';
     });
-    html += "</tbody></table></div>";
-    if (ui.suspendAsk) html += '<div class="modal-back"><div class="modal" role="dialog"><h2>利用停止</h2><p>停止するとログインできなくなります。過去の操作履歴は残します。</p><button type="button" class="btn primary" data-action="suspend-staff" data-id="' + esc(ui.suspendAsk) + '">停止する</button> <button type="button" class="btn ghost" data-action="suspend-back">やめる</button></div></div>';
-    return shell("accounts", html);
+    return shell("accounts",html+'</tbody></table><p id="ac-empty" role="status" hidden>該当するスタッフがいません。</p></div></section><dialog class="ac-dialog" aria-labelledby="ac-title"></dialog>');
+  }
+  function bindAccountSearch(){
+    var input=root.querySelector("#ac-search");
+    if(!input)return;
+    var rows=root.querySelectorAll(".ac-panel tbody tr");
+    function normalize(value){return value.normalize("NFKC").toLowerCase().replace(/\s+/g,"");}
+    input.oninput=function(){
+      ui.accountQuery=input.value;
+      var query=normalize(input.value), count=0;
+      rows.forEach(function(row){
+        var match=[0,1].some(i=>normalize(row.cells[i].textContent).includes(query));
+        row.hidden=!match;
+        if(match)count++;
+      });
+      root.querySelector("#ac-empty").hidden=count>0;
+    };
+    input.oninput();
+  }
+  function roleName(role){ return role==="admin"?"管理責任者":"スタッフ"; }
+  function accountBadge(p){
+    return '<span class="ac-tag '+esc(p.status)+'">'+(p.status==="active"?"利用中":p.status==="invited"?"招待中":"利用停止中")+'</span>';
+  }
+  function openAccount(id){
+    var dialog=root.querySelector(".ac-dialog"), list=S().staffList(), p=list.find(x=>x.id===id);
+    if(!dialog || (id&&!p)) return;
+    var self=p&&p.id===sessionStaff().id;
+    var last=self&&list.filter(x=>x.status==="active"&&x.role==="admin").length===1;
+    var body='<div class="ac-row"><h2 id="ac-title">'+(p?"スタッフ情報の編集":"スタッフを追加")+'</h2><button type="button" data-action="ac-close" aria-label="閉じる">×</button></div>';
+    body+='<form data-form="staff" data-kind="'+(p?'role':'invite')+'" data-id="'+esc(id||"")+'">';
+    if(p) body+='<p><strong>'+esc(p.name)+'</strong>　'+accountBadge(p)+'<br>'+esc(p.email)+'</p>';
+    else body+='<label>氏名<input class="input" required name="name"></label><label>メールアドレス<input class="input" type="email" required name="email" placeholder="name@example.com"></label><p class="hint">デモでは @example.com または @example.jp を使用してください。メールは送信されません。</p>';
+    body+='<strong>権限</strong>'+["staff","admin"].map(r=>'<label class="ac-choice"><input type="radio" name="role" value="'+r+'" '+(r===(p?p.role:"staff")?"checked ":"")+(last&&r==="staff"?"disabled":"")+'>'+roleName(r)+'<small>'+(r==="admin"?"通常業務に加え、スタッフの管理ができます。":"予約管理やCSVの取込などの通常業務ができます。")+'</small></label>').join("");
+    function operation(action,text){return '<button type="button" class="btn ghost small" data-action="ac-'+action+'" data-id="'+esc(id)+'">'+text+'</button>'; }
+    if(self) body+='<p class="hint">自分のアカウントは停止できません。'+(last?'利用中の管理責任者が1名のため、権限も変更できません。':'')+'</p>';
+    else if(p){
+      body+='<div class="ac-ops">';
+      if(p.status==="invited") body+='<p>デモでは「利用開始」で招待の承認を再現します。再送すると初期パスワードが更新されます。実際のメールは送信されません。</p>'+operation("start","利用開始")+operation("resend","招待を再送");
+      body+=p.status==="suspended"?operation("start","利用を再開する"):'<p>停止するとログインできなくなります。操作履歴は残ります。</p>'+operation("stop","利用を停止する");
+      body+='</div>';
+    }
+    dialog.innerHTML=body+'<p role="alert"></p><div class="ac-row"><button type="button" class="btn ghost" data-action="ac-close">キャンセル</button>'+(last?'':'<button class="btn primary" type="submit">'+(p?'変更を保存':'招待メールを送信（デモ）')+'</button>')+'</div></form>';
+    dialog.showModal();
+  }
+  function accountReceipt(result){
+    paint();
+    var dialog=root.querySelector(".ac-dialog");
+    dialog.innerHTML='<h2 id="ac-title">招待中 · '+esc(result.staff.name)+'</h2><p>デモ用初期パスワード　<strong>'+esc(result.demoPassword)+'</strong></p><p>メールは送信していません。対象者の「編集」から「利用開始」を押すとログインできます。</p><button class="btn primary" data-action="ac-close">閉じる</button>';
+    dialog.showModal();
+  
   }
 
   function staffHtml() {
@@ -958,6 +1487,7 @@
     if (head === "wait") return waitHtml();
     if (head === "interval") return intervalHtml();
     if (head === "csv") return csvHtml();
+    if (head === "checkins") return checkinsHtml();
     if (head === "mail") return route[1] ? mailHtml(route[1]) : mailListHtml();
     if (head === "audit" && route[1]) return auditDetailHtml(route[1]);
     if (head === "audit") return auditHtml();
@@ -979,7 +1509,7 @@
     var delays = S().demoDelays();
     var millis = S().formatJst(now).slice(-3);
     var outcomes = { received: "受信直後", ok: "確定", deadline: "受付終了", slot: "空き不足", invalid: "入力エラー", duplicate: "同じ申込の再表示" };
-    var html = banner() + '<main class="main"><p class="eyebrow">REVIEW</p><h1>確認用の設定と注記</h1><p class="lead">ここは先方確認用です。お客さま向けの文面には入れていません。</p>' + errorBox();
+    var html = banner() + '<main class="main"><h1>確認用の設定と注記</h1><p class="lead">ここは先方確認用です。お客さま向けの文面には入れていません。</p>' + errorBox();
     html += '<section class="panel" style="padding:16px;margin-bottom:16px"><h2>疑似サーバーの現在日時</h2>';
     html += "<p>受付時刻はデモ用の疑似判定です。本番ではサーバー側で判定します。この再現は、端末時計の改ざん防止や、同時申込の制御を保証しません。</p>";
     var clockLabel = S().clockRunning() ? "（進んでいます）" : state.demoNow ? "（固定）" : "（端末時計）";
@@ -1048,7 +1578,7 @@
       "<li>Q2 返却の選択時刻は、手続き後の送迎車の出発時刻です。15:00出発なら14:50までの来店を案内します。</li>" +
       "<li>Q3 予約確認は専用リンクです。モックの紛失・遅延・当日変更・道迷いの窓口は Sample@example.jp です。実送信はしません。</li>" +
       "<li>Q4 前日20:00を過ぎたあとも、お客さまは取消できます。再予約と当日変更はメール相談です。</li>" +
-      "<li>Q5 照合はExcel列サンプルのプレビューです。実CSVの読込は未検証で、本番対応済みではありません。</li>" +
+      "<li>Q5 照合は架空サンプルの取込です。実CSVの文字コードや日付形式は未検証で、本番対応済みではありません。</li>" +
       "<li>Q6 モックの連絡先は Sample@example.jp です。店舗の予約通知先 info@oasis-rent.com とは別です。</li>" +
       "<li>Q7 タクシー補助は那覇空港と店舗の直行、1予約上限1,500円です。赤嶺駅は対象外です。自動精算はしていません。</li>" +
       "</ol><p class=\"hint\">空港から店舗までの送迎では、予約完了画面と案内メールに案内PDFへのリンクを出します。赤嶺駅の案内メールは地図リンク https://maps.app.goo.gl/1HtRxMHYUZ1FvQtr7 だけです。集合場所は推測で描いていません。</p></section>";
@@ -1077,6 +1607,7 @@
       companionNos: String(data.companions || "").split(/\n+/), name: data.personName, email: data.email,
       phoneCc: data.phoneCc || "+81", phone: data.phone, outDate: data.outDate, inDate: data.inDate, note: data.note,
       pickupChoice: data.pickupChoice, returnChoice: data.returnChoice,
+      staffReason: data.staffReason || "",
       pickup: { place: data.pickupPlace, vehicles: data.pickupVehicles, pax: data.pickupPax, luggage: data.pickupLuggage, time: data.pickupTime, flightNo: data.flightNo, flightDate: data.flightDate, flightTime: data.flightTime },
       return: { place: data.returnPlace, vehicles: data.returnVehicles, pax: data.returnPax, luggage: data.returnLuggage, time: data.returnTime }
     };
@@ -1092,7 +1623,7 @@
     return {
       repNo: data.repNo, companionNos: String(data.companions || "").split(/\n+/), name: data.personName,
       email: data.email, phoneCc: data.phoneCc, phone: data.phone, outDate: data.outDate, inDate: data.inDate,
-      note: data.note, lang: ui.edit.lang || "ja", legs: { pickup: leg("pickup"), return: leg("return") }
+      note: data.note, lang: ui.edit.lang || "ja", staffReason: data.staffReason || "", legs: { pickup: leg("pickup"), return: leg("return") }
     };
   }
 
@@ -1134,14 +1665,23 @@
     if (form.dataset.kind === "invite" || form.dataset.kind === "role") {
       if (sessionStaff().role !== "admin") { ui.notice = "この操作は管理責任者だけが実行できます。"; paint(); return true; }
       if (form.dataset.kind === "invite") {
-        var invited = S().inviteStaff({ name: data.name, email: data.email });
-        ui.demoPassword = invited.demoPassword || "";
-        ui.notice = invited.ok ? "招待しました。メールは送信していません。" : (invited.reason === "duplicate" ? "同じメールアドレスがあります。" : invited.reason === "invalid" ? "氏名と @example.com のメールアドレスが必要です。" : "招待できません。");
+        var invited=S().inviteStaff({name:data.name,email:data.email,role:form.querySelector(':checked').value});
+        if(invited.ok) accountReceipt(invited);
+        else form.querySelector('[role=alert]').textContent=invited.reason==="duplicate"?"同じメールアドレスが登録されています。":"氏名とデモ用メールアドレスを確認してください。";
       } else {
-        var changed = S().setStaffRole(form.dataset.id, data.role);
-        ui.notice = changed.ok ? "権限を変更しました。" : (changed.reason === "lastAdmin" ? "有効な管理責任者がいなくなるため、変更していません。" : "権限を変更できません。");
-        if (changed.ok && form.dataset.id === sessionStorage.getItem("oasis-staff-id") && data.role !== "admin") location.hash = "#/staff";
+        var target=S().staffList().find(x=>x.id===form.dataset.id), role=form.querySelector(':checked').value;
+        if(!target || target.role===role){form.closest("dialog").close();return true;}
+        if(!window.confirm(target.name+" さんの権限を「"+roleName(target.role)+"」から「"+roleName(role)+"」に変更しますか？"))return true;
+        var changed=S().setStaffRole(target.id,role);
+        ui.notice=changed.ok?"権限を変更しました。":"権限を変更できません。";
+        if(changed.ok && target.id===sessionStorage.getItem("oasis-staff-id") && role!=="admin")location.hash="#/staff";
+        paint();
       }
+      return true;
+    }
+    if (form.dataset.kind === "csv") {
+      ui.csvPending = data.sample || "";
+      ui.notice = "内容を確認してから取り込んでください。";
       paint();
       return true;
     }
@@ -1216,6 +1756,21 @@
     if (!node || !root || !root.contains(node)) return false;
     if (node.dataset.href) { location.hash = node.dataset.href; return true; }
     var action = node.dataset.action;
+    if(action==='daily'){
+      var key=node.dataset.key,val=node.dataset.val;
+      if(key==='dailyFilter'){
+        ui.dailyFilter=ui.dailyFilter===val?'':val;ui.filter='';
+        ui.dailyCi=ui.dailyFilter==='open'?'未完了':'';
+        ui.dailySide=ui.dailyKind='';
+      }else ui.dailySide=val;
+      paint();return true;
+    }
+    if(action==='daily-new'){
+      var n=node.dataset.no,h=pdfCsvHit(n)||{},pick=node.dataset.side==='pickup';
+      ui.newKey='';ui.create={repNo:n,name:h.name||'',email:h.email||'',phoneCc:'+81',outDate:h.out||'',inDate:h.back||'',pickupChoice:pick?'book':'later',returnChoice:pick?'later':'book',pickupPlace:'airport',returnPlace:'airport',pickupVehicles:'1',returnVehicles:'1',pickupLuggage:'0',returnLuggage:'0'};
+      location.hash='#/staff/new';return true;
+    }
+
     if (action === "logout") {
       if (sessionStaff()) S().logoutStaff();
       sessionStorage.removeItem("oasis-staff-id");
@@ -1232,6 +1787,7 @@
       return true;
     }
     if (action === "download-pdf") { downloadDayPdf(); return true; }
+    if (action === "pdf-demo-day") { setStaffDate(S().pdfDemoDate()); paint(); return true; }
     if (action === "staff-cancel-ask") {
       ui.returnFocus = document.activeElement;
       ui.cancelAsk = { id: node.dataset.id, side: node.dataset.side };
@@ -1303,15 +1859,26 @@
     if (action === "capacity-open") return openCapacityDialog();
     if (action === "capacity-back") { ui.capDialog = false; ui.capAck = false; ui.capStale = false; paint(); return true; }
     if (action === "capacity-apply") return applyCapacity();
-    if (action === "example") { global.OasisCustomer.fillExample(); return true; }
-    if (action === "suspend-back") { ui.suspendAsk = ""; paint(); return true; }
-    if (action === "suspend-ask") { ui.suspendAsk = node.dataset.id; paint(); return true; }
-    if (action === "suspend-staff" || action === "activate-staff") {
-      if (!sessionStaff() || sessionStaff().role !== "admin") { ui.notice = "この操作は管理責任者だけが実行できます。"; paint(); return true; }
-      var accountResult = action === "suspend-staff" ? S().suspendStaff(node.dataset.id) : S().activateStaff(node.dataset.id);
-      ui.suspendAsk = "";
-      ui.notice = accountResult.ok ? (action === "suspend-staff" ? "利用停止にしました。過去の履歴は残しています。" : "利用開始にしました。") : (accountResult.reason === "lastAdmin" ? "有効な管理責任者がいなくなるため、停止していません。" : "操作できません。");
+    if (action === "csv-back") { ui.csvPending = ""; paint(); return true; }
+    if (action === "csv-apply") {
+      var imported = S().csvImport({ sample: node.dataset.sample });
+      ui.csvResult = imported;
+      ui.csvPending = "";
+      ui.notice = imported.ok ? "取込が完了しました。下の照合結果で、スタッフの確認が必要な予約をご確認ください。" : "取込に失敗しました。前回の結果を表示しています。";
       paint();
+      return true;
+    }
+    if (action === "example") { global.OasisCustomer.fillExample(); return true; }
+    if(action==="ac-close"){node.closest("dialog").close();return true;}
+    if(action==="ac-open"){openAccount(node.dataset.id);return true;}
+    if(["ac-start","ac-stop","ac-resend"].includes(action)){
+      var person=S().staffList().find(x=>x.id===node.dataset.id);
+      if(!person)return true;
+      var verb=action==="ac-stop"?"利用を停止":action==="ac-resend"?"招待を再送して初期パスワードを更新":person.status==="invited"?"利用を開始":"利用を再開";
+      if(!window.confirm(person.name+" さんの"+verb+"しますか？"))return true;
+      var result=action==="ac-stop"?S().suspendStaff(person.id):action==="ac-resend"?S().resendInvite(person.id):S().activateStaff(person.id);
+      ui.notice=result.ok?person.name+" さんの"+verb+"しました。":"操作できません。";
+      if(result.demoPassword)accountReceipt(result);else paint();
       return true;
     }
     if (action === "purge-audit") {
@@ -1357,6 +1924,7 @@
   function handleChange(event) {
     var el = event.target;
     if (!el || !root || !root.contains(el)) return false;
+    if(el.dataset.daily){ui[el.dataset.daily]=el.value;if(el.dataset.daily==='dailyCi'&&ui.dailyFilter==='open')ui.dailyFilter='';paint();return true;}
     if (el.dataset.action === "fail-next") { S().setFailNext(el.checked); ui.notice = el.checked ? "次の1回のメール作成を失敗させます。" : "メール作成の失敗設定を解除しました。"; paint(); return true; }
     if (el.dataset.action === "capacity-ack") { ui.capAck = !!el.checked; paint(); return true; }
     if (el.dataset.action === "capacity-filter") { ui.capOnlyHit = !!el.checked; paint(); return true; }
