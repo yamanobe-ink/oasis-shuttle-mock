@@ -10,6 +10,8 @@ global.localStorage = {
 var fs = require("fs");
 var vm = require("vm");
 vm.runInThisContext(fs.readFileSync(__dirname + "/js/i18n.js", "utf8"));
+global.window = global;
+vm.runInThisContext(fs.readFileSync(__dirname + "/js/checkin-copy.js", "utf8"));
 vm.runInThisContext(fs.readFileSync(__dirname + "/js/store.js", "utf8"));
 
 var S = global.OasisStore;
@@ -55,6 +57,8 @@ function ready(payload) {
     email: payload.email,
     phone: payload.phone || "90-1111-2222",
     phoneCc: payload.phoneCc || "+81",
+    outDate: payload.outDate,
+    inDate: payload.inDate,
     consent: true,
     lang: "ja"
   });
@@ -62,15 +66,19 @@ function ready(payload) {
   return payload;
 }
 function input(over) {
-  return ready(Object.assign({
+  var base = {
     source: "customer", consent: true, lang: "ja", idempotencyKey: "k-" + Math.random(),
     repNo: "N" + Math.random().toString(36).slice(2, 8), companionNos: [],
     name: "確認 太郎", email: "taro@example.com", phoneCc: "+81", phone: "90-1111-2222",
     outDate: sample, inDate: S.addDays(sample, 3), note: "荷物多め",
     pickupChoice: "book", returnChoice: "book",
-    pickup: { place: "airport", vehicles: "1", pax: "2", luggage: "1", time: "14:20", flightNo: "NH100", flightDate: sample, flightTime: "12:00" },
+    pickup: { place: "airport", vehicles: "1", pax: "2", luggage: "1", time: "14:20", flightNo: "NH100", flightDate: sample, flightTime: "12:00", flightKind: "domestic" },
     return: { place: "akamine", vehicles: "1", pax: "2", luggage: "1", time: "16:20" }
-  }, over || {}));
+  };
+  var merged = Object.assign({}, base, over || {});
+  if (over && over.pickup) merged.pickup = Object.assign({}, base.pickup, over.pickup);
+  if (over && over.return) merged.return = Object.assign({}, base.return, over.return);
+  return ready(merged);
 }
 
 var round = S.commitNew(input());
@@ -104,12 +112,12 @@ var beforeNone = S.totalBookedVehicles();
 check("both none uses no vehicles", none.ok && none.booking.legs.pickup.status === "not_needed" && S.totalBookedVehicles() === beforeNone);
 
 var two = S.commitNew(input({
-  returnChoice: "later",
+  returnChoice: "later", companionNos: ["TWO-B"],
   pickup: { place: "airport", vehicles: "2", pax: "10", luggage: "4", time: "16:20", flightNo: "MM1", flightDate: sample, flightTime: "14:00" }
 }));
 check("two vehicles need a fully open slot", two.ok && S.slotInfo(sample, "16:20").available === 0);
 var tooBig = S.commitNew(input({
-  returnChoice: "later",
+  returnChoice: "later", companionNos: ["TWO-C"],
   pickup: { place: "airport", vehicles: "2", pax: "12", luggage: "0", time: "11:00", flightNo: "MM2", flightDate: sample, flightTime: "09:00" }
 }));
 check("two vehicles cannot take a 1-free slot", tooBig.ok === false && S.slotInfo(sample, "11:00").used === 1);
@@ -144,6 +152,7 @@ check("25 bags can be booked", heavy.ok && heavy.booking.legs.pickup.luggage ===
 var stopped = S.setCapacity({ mode: "slot", date: sample, time: "18:20", capacity: 1 });
 var bookedTwo = S.commitNew(input({
   returnChoice: "none",
+  companionNos: ["TWO-D"],
   pickup: { place: "akamine", vehicles: "2", pax: "12", luggage: "0", time: "19:00" }
 }));
 check("seed a 2-vehicle booking", bookedTwo.ok);
@@ -196,10 +205,10 @@ check("resend does not change vehicles", resent.ok && resent.vehiclesUnchanged &
 var move = S.findById(bookedTwo.booking.id);
 var originalTime = move.legs.pickup.time;
 var blocked = S.staffUpdate(move.id, {
-  repNo: move.repNo, companionNos: [], name: move.name, email: move.email, phoneCc: "+81", phone: move.phone,
+  repNo: move.repNo, companionNos: ["TWO-D"], name: move.name, email: move.email, phoneCc: "+81", phone: move.phone,
   outDate: move.outDate, inDate: move.inDate, note: move.note, lang: "ja",
   legs: {
-    pickup: { status: "booked", place: "airport", vehicles: 2, pax: 12, luggage: 0, time: "09:00", flightNo: "NH5", flightDate: sample, flightTime: "08:00" },
+    pickup: { status: "booked", place: "airport", vehicles: 2, pax: 12, luggage: 0, time: "09:00", flightNo: "NH5", flightDate: sample, flightTime: "08:00", flightKind: "domestic" },
     return: { status: "not_needed" }
   }
 });
@@ -262,7 +271,7 @@ var beforeA = counts();
 var usedA = S.slotInfo(day, "14:20").used;
 var a01 = S.commitNew(decInput());
 var afterA = counts();
-check("A01 late receive keeps input unsaved", a01.ok === false && a01.deadline === true && afterA.bookings === beforeA.bookings && afterA.emails === beforeA.emails && S.slotInfo(day, "14:20").used === usedA);
+check("A01 late receive keeps input unsaved", a01.ok === false && a01.deadline === true && afterA.bookings === beforeA.bookings && afterA.emails === beforeA.emails + 1 && S.load().emails[0].kind === "checkinComplete" && S.slotInfo(day, "14:20").used === usedA);
 
 S.setDemoNow("2026-12-01T19:59:59.000");
 S.setDemoDelays({ receiveMs: 2000, saveMs: 0, mailMs: 0 });
@@ -304,7 +313,7 @@ var round = decInput({
   return: { place: "akamine", vehicles: "1", pax: "1", luggage: "0", time: "12:20" }
 });
 var opened08 = S.openReceipt("new", round, S.fingerprintNew(round));
-var filler = S.commitNew(decInput({ repNo: "FILL1220", pickup: { vehicles: "2", pax: "12", time: "12:20" } }));
+var filler = S.commitNew(decInput({ repNo: "FILL1220", companionNos: ["FILL-B"], pickup: { vehicles: "2", pax: "12", time: "12:20" } }));
 var a08 = S.finalizeNew(round, opened08.receipt.id);
 check("A08 shortage at save keeps both sides unsaved", filler.ok === true && a08.ok === false && a08.slotProblems && a08.slotProblems.length === 1 && S.slotInfo(day, "11:40").used === 0 && !S.load().bookings.some(function (item) { return item.repNo === round.repNo; }));
 
@@ -356,6 +365,7 @@ function farInput(over) {
   return ready(base);
 }
 var both = farInput({
+  companionNos: ["SPLIT-B"],
   pickup: { vehicles: "2", pax: "12", time: "14:20", flightDate: far }
 });
 S.setCapacity({ mode: "slot", date: far, time: "14:20", capacity: 0 });
@@ -404,7 +414,7 @@ var waited = S.commitNew(waiting);
 check("full slot can be a wait and uses no opening", waited.ok === true && waited.booking.legs.pickup.status === "waiting" && S.slotInfo(waitDay, "13:00").used === 2);
 var crowdA = S.commitNew(farInput({ outDate: waitDay, inDate: "2026-12-24", pickup: { time: "13:40", flightDate: waitDay } }));
 var crowdB = S.commitNew(farInput({ outDate: waitDay, inDate: "2026-12-24", pickup: { time: "13:40", flightDate: waitDay } }));
-var headTwo = farInput({ outDate: waitDay, inDate: "2026-12-24", asWait: true, pickup: { vehicles: "2", pax: "12", time: "13:00", flightDate: waitDay } });
+var headTwo = farInput({ outDate: waitDay, inDate: "2026-12-24", asWait: true, companionNos: ["WAIT-B"], pickup: { vehicles: "2", pax: "12", time: "13:00", flightDate: waitDay } });
 var behindOne = farInput({ outDate: waitDay, inDate: "2026-12-24", asWait: true, pickup: { time: "13:40", flightDate: waitDay } });
 var headTwoWait = S.commitNew(headTwo);
 var behindOneWait = S.commitNew(behindOne);
@@ -472,20 +482,22 @@ function edge(pax, time, extra) {
     pickup: { pax: String(pax), time: time, flightDate: edgeDay, luggage: extra && extra.luggage ? extra.luggage : "0" }
   }, extra || {}));
 }
-check("9 people use 1 car", S.commitNew(edge(9, "09:00")).booking.legs.pickup.details.length === 1);
-check("10 people use 2 cars", S.commitNew(edge(10, "09:40")).booking.legs.pickup.details.length === 2 && S.slotInfo(edgeDay, "09:40").used === 2);
-check("18 people use 2 cars", S.commitNew(edge(18, "11:40")).booking.legs.pickup.details.length === 2);
-check("19 people are not confirmed", S.commitNew(edge(19, "12:20")).ok === false);
+check("8 people with one reception number use 1 car", S.commitNew(edge(8, "09:00")).booking.legs.pickup.details.length === 1);
+check("9 people with one reception number are refused", S.commitNew(edge(9, "09:40")).ok === false);
+check("9 people with two reception numbers use 1 car", S.commitNew(edge(9, "10:20", { companionNos: ["EDGE-B"] })).booking.legs.pickup.details.length === 1);
+check("10 people with two reception numbers use 2 cars", S.commitNew(edge(10, "11:00", { companionNos: ["EDGE-C"] })).booking.legs.pickup.details.length === 2 && S.slotInfo(edgeDay, "11:00").used === 2);
+check("18 people with two reception numbers use 2 cars", S.commitNew(edge(18, "11:40", { companionNos: ["EDGE-D"] })).booking.legs.pickup.details.length === 2);
+check("19 people are not confirmed", S.commitNew(edge(19, "12:20", { companionNos: ["EDGE-E"] })).ok === false);
 check("20 bags are not rejected", S.commitNew(edge(2, "15:00", { pickup: { pax: "2", luggage: "20", time: "15:00", flightDate: edgeDay } })).ok === true);
 S.commitNew(edge(2, "16:20"));
-check("2 cars do not take the last opening", S.commitNew(edge(12, "16:20")).ok === false && S.slotInfo(edgeDay, "16:20").used === 1);
+check("2 cars do not take the last opening", S.commitNew(edge(12, "16:20", { companionNos: ["EDGE-F"] })).ok === false && S.slotInfo(edgeDay, "16:20").used === 1);
 var dupBase = S.commitNew(edge(2, "17:00", { repNo: "EDGE-REP", companionNos: ["EDGE-COMP"] }));
 check("same direction blocks a companion number", dupBase.ok === true && S.commitNew(edge(2, "17:40", { repNo: "EDGE-COMP" })).ok === false);
 
 var group = S.commitNew(edge(12, "18:20", { repNo: "GROUP1", companionNos: ["GROUP2"], idempotencyKey: "group-1" }));
 var down = S.resizeGroup(group.booking.token, { removeNos: [], pickupPax: "6", idempotencyKey: "group-down" });
 check("12 to 6 releases shuttle 2 once", down.ok === true && down.released === 1 && down.message.indexOf("送迎車は1台に変更されました") >= 0 && S.slotInfo(edgeDay, "18:20").used === 1);
-var ten = S.commitNew(edge(12, "19:00", { repNo: "GROUP10", idempotencyKey: "group-10" }));
+var ten = S.commitNew(edge(12, "19:00", { repNo: "GROUP10", companionNos: ["GROUP10B"], idempotencyKey: "group-10" }));
 var keepTwo = S.resizeGroup(ten.booking.token, { removeNos: [], pickupPax: "10", idempotencyKey: "group-10b" });
 check("12 to 10 keeps 2 cars", keepTwo.ok === true && keepTwo.released === 0 && S.findById(ten.booking.id).legs.pickup.vehicles === 2);
 var zero = S.resizeGroup(ten.booking.token, { removeNos: [], pickupPax: "0", idempotencyKey: "group-zero" });
@@ -506,8 +518,8 @@ check("after the deadline a reduction is allowed and an increase is not", reduce
 S.setDemoNow("2026-12-10T10:00:00.000");
 var queueDay = "2026-12-27";
 S.commitNew(edge(2, "09:00", { outDate: queueDay, inDate: "2026-12-28", pickup: { time: "09:00", flightDate: queueDay, pax: "2" } }));
-var queueHead = S.commitNew(edge(12, "09:00", { outDate: queueDay, inDate: "2026-12-28", asWait: true, pickup: { time: "09:00", flightDate: queueDay, pax: "12" } }));
-var queueNext = S.commitNew(edge(10, "09:00", { outDate: queueDay, inDate: "2026-12-28", asWait: true, pickup: { time: "09:00", flightDate: queueDay, pax: "10" } }));
+var queueHead = S.commitNew(edge(12, "09:00", { outDate: queueDay, inDate: "2026-12-28", asWait: true, companionNos: ["QUEUE-B"], pickup: { time: "09:00", flightDate: queueDay, pax: "12" } }));
+var queueNext = S.commitNew(edge(10, "09:00", { outDate: queueDay, inDate: "2026-12-28", asWait: true, companionNos: ["QUEUE-C"], pickup: { time: "09:00", flightDate: queueDay, pax: "10" } }));
 var fill940a = S.commitNew(edge(2, "09:40", { outDate: queueDay, inDate: "2026-12-28", pickup: { time: "09:40", flightDate: queueDay, pax: "2" } }));
 var fill940b = S.commitNew(edge(2, "09:40", { outDate: queueDay, inDate: "2026-12-28", pickup: { time: "09:40", flightDate: queueDay, pax: "2" } }));
 var otherTime = S.commitNew(edge(2, "09:40", { outDate: queueDay, inDate: "2026-12-28", asWait: true, pickup: { time: "09:40", flightDate: queueDay, pax: "2" } }));
@@ -517,17 +529,17 @@ var beforeWait = S.slotInfo(queueDay, "09:00").used;
 var shrunkWait = S.resizeGroup(queueHead.booking.token, { removeNos: [], pickupPax: "6", idempotencyKey: "wait-shrink" });
 check("a waitlist reduction does not create an opening", shrunkWait.ok === true && S.slotInfo(queueDay, "09:00").used === beforeWait && S.findById(queueNext.booking.id).legs.pickup.status === "waiting");
 
-var plain = S.saveCheckin({ useShuttle: false, repNo: "CK-NONE", name: "送迎なし", email: "none@example.com", consent: true, lang: "ja" });
+var plain = S.saveCheckin({ useShuttle: false, repNo: "CK-NONE", name: "送迎なし", email: "none@example.com", phone: "90-1111-0000", consent: true, lang: "ja", outDate: "2026-12-20", inDate: "2026-12-22", companionNos: ["CK-NONEB"] });
 var plainToken = plain.booking.token;
 var refused = S.cancelSide(plainToken, "pickup", "customer");
 check("check-in without a shuttle stays complete", plain.ok === true && refused.ok === false && S.findByToken(plainToken).legs.pickup.status === "not_needed" && S.checkins().some(function (item) { return item.repNo === "CK-NONE"; }));
 var checkinMail = global.OasisI18n.buildMail(plain.booking, { kind: "checkin" }, "customer");
 check("check-in mail is not a shuttle confirmation", checkinMail.subject.indexOf("チェックイン") >= 0 && checkinMail.body.indexOf("送迎の予約が確定") < 0 && checkinMail.body.indexOf("■") < 0 && checkinMail.body.indexOf("集合場所") < 0);
 S.setDemoNow("2026-12-10T10:00:00.000");
-var laterCheck = S.saveCheckin({ useShuttle: false, repNo: "CK-LATER", name: "あとから", email: "later@example.com", consent: true, outDate: "2026-12-20", inDate: "2026-12-21" });
-var addedShuttle = S.commitSide(laterCheck.booking.token, "pickup", { consent: true, idempotencyKey: "ck-add", place: "airport", pax: "2", luggage: "0", time: "15:00", flightNo: "NH1", flightDate: "2026-12-20", flightTime: "09:00" });
+var laterCheck = S.saveCheckin({ useShuttle: false, repNo: "CK-LATER", name: "あとから", email: "later@example.com", phone: "90-2222-0000", consent: true, outDate: "2026-12-20", inDate: "2026-12-21" });
+var addedShuttle = S.commitSide(laterCheck.booking.token, "pickup", { consent: true, idempotencyKey: "ck-add", place: "airport", pax: "2", luggage: "0", time: "15:00", flightNo: "NH1", flightDate: "2026-12-20", flightTime: "09:00", flightKind: "domestic" });
 check("a check-in without a shuttle can book one direction later", addedShuttle.ok === true && addedShuttle.booking.legs.pickup.status === "booked" && addedShuttle.booking.legs.return.status === "not_needed");
-var paused = S.saveCheckin({ useShuttle: true, repNo: "CK-PAUSE", companionNos: ["CSV-COMP"], name: "途中", email: "pause@example.com", phone: "09000002222", consent: true, lang: "ja" });
+var paused = S.saveCheckin({ useShuttle: true, repNo: "CK-PAUSE", companionNos: ["CSV-COMP"], name: "途中", email: "pause@example.com", phone: "09000002222", consent: true, lang: "ja", outDate: "2026-12-20", inDate: "2026-12-21" });
 check("an interrupted shuttle keeps the check-in", paused.ok === true && paused.checkin.bookingId === "" && S.checkins().some(function (item) { return item.repNo === "CK-PAUSE"; }));
 
 var firstCsv = S.csvImport({ sample: "first" });
@@ -544,7 +556,7 @@ S.commitNew(input({ outDate: "2026-12-17", inDate: "2026-12-19", returnChoice: "
 S.commitNew(input({ outDate: "2026-12-17", inDate: "2026-12-19", returnChoice: "later", repNo: "CSV-GONE", idempotencyKey: "csv-gone2", pickup: { place: "airport", pax: "2", luggage: "0", time: "11:40", flightNo: "NH1", flightDate: "2026-12-17", flightTime: "09:00" } }));
 S.commitNew(input({ outDate: "2026-12-17", inDate: "2026-12-19", returnChoice: "later", repNo: "CSV-STILL", idempotencyKey: "csv-still2", pickup: { place: "airport", pax: "2", luggage: "0", time: "15:40", flightNo: "NH1", flightDate: "2026-12-17", flightTime: "09:00" } }));
 S.commitNew(input({ outDate: "2026-12-17", inDate: "2026-12-19", returnChoice: "later", repNo: "CSV-MATCH", idempotencyKey: "csv-match2", pickup: { place: "airport", pax: "2", luggage: "0", time: "16:20", flightNo: "NH1", flightDate: "2026-12-17", flightTime: "09:00" } }));
-S.saveCheckin({ useShuttle: true, repNo: "CSV-COMP", name: "同行済み", email: "covered@example.com", phone: "09000003333", consent: true });
+S.saveCheckin({ useShuttle: true, repNo: "CSV-COMP", name: "同行済み", email: "covered@example.com", phone: "09000003333", consent: true, outDate: "2026-12-17", inDate: "2026-12-19" });
 var importedFirst = S.csvImport({ sample: "first" });
 function csvResult(list, no) { return (list.results || []).filter(function (row) { return row.no === no; })[0]; }
 check("first import waits to rematch a missing number", csvResult(importedFirst, "CSV-GONE").result === "rematch" && csvResult(importedFirst, "CSV-DATE").result === "dateMismatch" && csvResult(importedFirst, "CSV-MATCH").result === "matched");
@@ -589,24 +601,24 @@ var bare = {
   repNo: "NOCK1", companionNos: [], name: "未完了 太郎", email: "nock@example.com",
   phoneCc: "+81", phone: "90-1111-2222", outDate: "2026-12-20", inDate: "2026-12-21",
   pickupChoice: "book", returnChoice: "later",
-  pickup: { place: "airport", vehicles: "1", pax: "1", luggage: "0", time: "09:00", flightNo: "NH1", flightDate: "2026-12-20", flightTime: "07:00" },
+  pickup: { place: "airport", vehicles: "1", pax: "1", luggage: "0", time: "09:00", flightNo: "NH1", flightDate: "2026-12-20", flightTime: "07:00", flightKind: "domestic" },
   return: { place: "airport", vehicles: "1", pax: "1", luggage: "0", time: "16:00" }
 };
 check("a customer cannot book before check-in", S.commitNew(bare).ok === false && S.checkinStatus("NOCK1") === "unknown");
 check("a customer cannot join the waitlist before check-in", S.commitNew(Object.assign({}, bare, { asWait: true, idempotencyKey: "no-ck-w", repNo: "NOCK2" })).ok === false);
 var staffBook = S.commitNew(Object.assign({}, bare, { source: "staff", idempotencyKey: "staff-ck", repNo: "STAFFCK", staffReason: "電話受付" }));
 S.setActor({ type: "staff", id: "staff-one-demo", name: "デモスタッフ1" });
-var staffAudit = S.commitNew(Object.assign({}, bare, { source: "staff", idempotencyKey: "staff-audit", repNo: "STAFFAUD", staffReason: "電話受付", pickup: { place: "airport", vehicles: "1", pax: "1", luggage: "0", time: "10:20", flightNo: "NH1", flightDate: "2026-12-20", flightTime: "08:00" } }));
+var staffAudit = S.commitNew(Object.assign({}, bare, { source: "staff", idempotencyKey: "staff-audit", repNo: "STAFFAUD", staffReason: "電話受付", pickup: { place: "airport", vehicles: "1", pax: "1", luggage: "0", time: "10:20", flightNo: "NH1", flightDate: "2026-12-20", flightTime: "08:00", flightKind: "domestic" } }));
 var staffRow = S.searchAudit({ bookingId: staffAudit.booking && staffAudit.booking.id }).filter(function (row) { return row.action === "booking.create" && row.ok; })[0];
 check("staff can book before check-in and the audit records that status", staffBook.ok === true && S.checkinStatus("STAFFCK") === "open" && staffAudit.ok === true && staffRow && staffRow.actorName === "デモスタッフ1" && staffRow.after.checkin === "open");
 var noticed = S.csvImport({ importedOn: "2026-12-17", from: "2026-12-17", to: "2026-12-21", id: "staff-notice", rows: [{ no: "STAFFCK", out: "2026-12-20", back: "2026-12-21", status: "貸渡予定", type: "本予約", email: "nock@example.com", vehicle: "沖縄 500 あ 1701" }] });
 check("a staff booking without check-in is included in the check-in notice", noticeOutcome(noticed.notices, "STAFFCK") === "sent");
 var usedBefore = S.slotInfo("2026-12-20", "09:00").used;
-var linked = S.saveCheckin({ useShuttle: true, repNo: "STAFFCK", name: "未完了 太郎", email: "nock@example.com", phone: "90-1111-2222", consent: true });
+var linked = S.saveCheckin({ useShuttle: true, repNo: "STAFFCK", name: "未完了 太郎", email: "nock@example.com", phone: "90-1111-2222", consent: true, outDate: "2026-12-20", inDate: "2026-12-21" });
 check("a later check-in keeps the staff booking and does not take another car", linked.linked === true && linked.booking.id === staffBook.booking.id && S.slotInfo("2026-12-20", "09:00").used === usedBefore && S.checkinStatus("STAFFCK") === "done");
 var afterCheckin = S.csvImport({ importedOn: "2026-12-18", from: "2026-12-18", to: "2026-12-21", id: "staff-notice-2", rows: [{ no: "STAFFCK", out: "2026-12-19", back: "2026-12-21", status: "貸渡予定", type: "本予約", email: "nock@example.com", vehicle: "沖縄 500 あ 1701" }] });
 check("check-in completion removes the booking from new check-in notices", noticeOutcome(afterCheckin.notices, "STAFFCK") === "excluded");
-var stranger = S.saveCheckin({ useShuttle: false, repNo: "STAFFCK", name: "別人 花子", email: "other@example.com", consent: true });
+var stranger = S.saveCheckin({ useShuttle: false, repNo: "STAFFCK", name: "別人 花子", email: "other@example.com", phone: "90-3333-4444", consent: true, outDate: "2026-12-20", inDate: "2026-12-21" });
 check("a different name cannot open the existing booking", !stranger.linked && !stranger.booking && S.findById(staffBook.booking.id).name === "未完了 太郎");
 var kept = S.commitNew(input({ repNo: "KEEPCK", idempotencyKey: "keep-ck", outDate: "2026-12-20", inDate: "2026-12-21", returnChoice: "later", pickup: { place: "airport", vehicles: "1", pax: "1", luggage: "0", time: "11:40", flightNo: "NH1", flightDate: "2026-12-20", flightTime: "09:00" } }));
 S.cancelSide(kept.booking.token, "pickup", "customer");
@@ -619,6 +631,144 @@ S.save(cleared);
 var missingSheet = S.daySheet("2026-12-28");
 check("an unimported csv hides rental vehicles and people who never applied", missingSheet.csvMissing === true && missingSheet.rangeShort === false && missingSheet.pickup.absent.length === 0 && missingSheet.return.absent.length === 0 && missingSheet.pickup.none.concat(missingSheet.pickup.later, missingSheet.return.none, missingSheet.return.later).every(function (item) { return item.vehicle === ""; }));
 S.save(JSON.parse(beforeCsv));
+
+S.reset();
+S.setDemoNow("2026-12-10T10:00:00.000");
+var specDay = "2026-12-20";
+var specBack = "2026-12-23";
+function specInput(over) {
+  return input(Object.assign({ outDate: specDay, inDate: specBack }, over || {}));
+}
+check("domestic same minute is allowed", S.shuttleAfterFlight("2026-12-20", "10:00", "domestic", "2026-12-20", "10:00") === true);
+check("domestic before arrival is refused", S.shuttleAfterFlight("2026-12-20", "10:00", "domestic", "2026-12-20", "09:40") === false);
+check("international 59 minutes is refused", S.shuttleAfterFlight("2026-12-20", "10:00", "international", "2026-12-20", "10:59") === false);
+check("international 60 minutes is allowed", S.shuttleAfterFlight("2026-12-20", "10:00", "international", "2026-12-20", "11:00") === true);
+check("international 90 minutes is allowed", S.shuttleAfterFlight("2026-12-20", "10:00", "international", "2026-12-20", "11:30") === true);
+check("arrival across midnight uses the timestamp", S.shuttleAfterFlight("2026-12-19", "23:30", "international", "2026-12-20", "00:20") === false && S.shuttleAfterFlight("2026-12-19", "23:30", "international", "2026-12-20", "00:30") === true);
+var noKind = S.commitNew(specInput({ returnChoice: "none", pickup: { flightKind: "", flightDate: specDay, time: "14:20" } }));
+check("airport pickup requires a flight kind", noKind.ok === false && noKind.errors.some(function (error) { return error.key === "flightKindRequired"; }));
+var resizeBase = S.commitNew(specInput({
+  repNo: "RESIZE8", companionNos: ["RESIZE8B"], returnChoice: "none", idempotencyKey: "resize-8",
+  pickup: { place: "akamine", pax: "12", time: "18:20" }
+}));
+var resizeOk = S.resizeGroup(resizeBase.booking.token, { removeNos: ["RESIZE8B"], pickupPax: "8", returnPax: "", consent: true, idempotencyKey: "resize-8-ok" });
+check("dropping to one reception number allows 8 people", resizeOk.ok === true && S.findByToken(resizeBase.booking.token).legs.pickup.details.filter(function (detail) { return detail.status === "booked"; }).length === 1);
+var resizeNine = S.commitNew(specInput({
+  repNo: "RESIZE9", companionNos: ["RESIZE9B"], returnChoice: "none", idempotencyKey: "resize-9",
+  pickup: { place: "akamine", pax: "12", time: "19:00" }
+}));
+var beforeResize = JSON.stringify(S.findById(resizeNine.booking.id).legs.pickup.pax);
+var resizeBad = S.resizeGroup(resizeNine.booking.token, { removeNos: ["RESIZE9B"], pickupPax: "9", returnPax: "", consent: true, idempotencyKey: "resize-9-bad" });
+check("dropping to one reception number refuses 9 people and keeps the booking", resizeBad.ok === false && resizeBad.kept === true && String(S.findById(resizeNine.booking.id).legs.pickup.pax) === beforeResize);
+var roundCancel = S.commitNew(specInput({ repNo: "BULK1", idempotencyKey: "bulk-1", pickup: { time: "13:00", flightDate: specDay }, return: { time: "15:00" } }));
+var usedBeforeBulk = S.slotInfo(specDay, "13:00").used;
+var bulk = S.cancelSides(roundCancel.booking.token, ["pickup", "return"], "staff");
+check("bulk cancel releases both directions once", bulk.ok === true && S.findById(roundCancel.booking.id).legs.pickup.status === "cancelled" && S.findById(roundCancel.booking.id).legs.return.status === "cancelled" && S.slotInfo(specDay, "13:00").used === usedBeforeBulk - 1);
+var bulkAgain = S.cancelSides(roundCancel.booking.token, ["pickup", "return"], "staff");
+check("bulk cancel does not release twice", bulkAgain.ok === false && bulkAgain.errors[0].key === "nothingToCancel" && S.slotInfo(specDay, "13:00").used === usedBeforeBulk - 1);
+var oneWay = S.commitNew(specInput({ repNo: "ONEWAY1", idempotencyKey: "one-way", returnChoice: "none", pickup: { time: "13:40", flightDate: specDay } }));
+S.cancelSide(oneWay.booking.token, "pickup", "staff");
+check("cancelling pickup keeps the unused return", S.findById(oneWay.booking.id).legs.return.status === "not_needed" && S.findById(oneWay.booking.id).checkinId);
+var mailCheck = S.saveCheckin({ useShuttle: false, repNo: "MAILCK", name: "完了 花子", email: "done@example.com", phone: "90-5555-6666", consent: true, lang: "ja", outDate: "2026-12-20", inDate: "2026-12-22", companionNos: ["MAILCKB"] });
+var mailAgain = S.saveCheckin({ useShuttle: false, repNo: "MAILCK", name: "完了 花子", email: "done@example.com", consent: true, lang: "ja" });
+var completeMails = S.load().emails.filter(function (mail) { return mail.kind === "checkinComplete" && mail.checkinId === mailCheck.checkin.id; });
+check("check-in completion mail is sent once and is not a shuttle confirmation", mailCheck.ok && completeMails.length === 1 && completeMails[0].subject.indexOf("オンラインチェックイン完了") >= 0 && completeMails[0].body.indexOf("送迎予約の完了通知ではありません") >= 0 && completeMails[0].from === "reservation@shuttle.oasis-rent.com" && mailAgain.ok);
+check("past consent keeps its document version", mailCheck.checkin.textVersion === "2026-11" && mailCheck.checkin.docId === "notice-2026-11");
+check("a no-shuttle check-in keeps the phone and companion number", plain.checkin.phone.indexOf("90-1111-0000") >= 0 && plain.checkin.numbers.indexOf("CK-NONEB") >= 0 && plain.booking.phone.indexOf("90-1111-0000") >= 0 && plain.booking.companionNos.indexOf("CK-NONEB") >= 0);
+var badOrder = S.saveCheckin({ useShuttle: false, repNo: "BAD-DATE", name: "日付 逆", email: "bad@example.com", phone: "9011112222", consent: true, outDate: "2026-12-22", inDate: "2026-12-20" });
+check("a return before the rental date is refused", badOrder.ok === false && badOrder.errors.some(function (error) { return error.key === "dateOrder"; }) && !S.checkins().some(function (item) { return item.repNo === "BAD-DATE"; }));
+var badDay = S.saveCheckin({ useShuttle: true, repNo: "BAD-DAY", name: "日付 無", email: "badday@example.com", phone: "9011113333", consent: true, outDate: "2026-02-31", inDate: "2026-03-02" });
+check("an impossible date is refused", badDay.ok === false && badDay.errors.some(function (error) { return error.key === "dateInvalid"; }));
+var blankPhone = S.saveCheckin({ useShuttle: false, repNo: "NO-PHONE", name: "電話 無", email: "nophone@example.com", phone: "   ", consent: true, outDate: "2026-12-20", inDate: "2026-12-21" });
+check("a blank phone is refused for a no-shuttle check-in", blankPhone.ok === false && blankPhone.errors.some(function (error) { return error.key === "phoneRequired"; }));
+var sameDay = S.saveCheckin({ useShuttle: false, repNo: "SAME-DAY", name: "同日", email: "same@example.com", phone: "9011114444", consent: true, outDate: "2026-12-20", inDate: "2026-12-20" });
+check("the rental start and return may be the same day", sameDay.ok === true);
+var reused = S.saveCheckin({ useShuttle: false, repNo: "MAILCK", name: "別人", email: "other2@example.com", phone: "9011115555", consent: true, outDate: "2026-12-20", inDate: "2026-12-22" });
+check("a reception number from another application is refused", reused.ok === false && reused.errors.some(function (error) { return error.key === "numberTaken"; }) && S.findById(mailCheck.checkin.bookingId).name === "完了 花子");
+var frozen = mailCheck.checkin.docSnapshot.text.slice();
+global.OasisConsentCatalog.items[0].text.ja[0] = "CHANGED-TEXT";
+check("a saved consent does not follow a later document edit", mailCheck.checkin.docSnapshot.text[0] === frozen[0] && mailCheck.checkin.docSnapshot.lang === "ja" && !mailCheck.checkin.docSnapshot.text.en);
+global.OasisConsentCatalog.items[0].text.ja[0] = frozen[0];
+check("check-in mail uses a full document url without milliseconds", completeMails[0].body.indexOf("http") >= 0 && completeMails[0].body.indexOf("#/checkin/doc/notice-2026-11/ja") >= 0 && completeMails[0].body.indexOf("年") >= 0 && !/\d{2}\.\d{3}/.test(completeMails[0].body) && completeMails[0].replyTo === "info@oasis-rent.com");
+var akamine = S.commitNew(specInput({ repNo: "AKA1", idempotencyKey: "aka-flight", returnChoice: "none", pickup: { place: "akamine", time: "11:00", flightNo: "NH9", flightKind: "domestic", flightDate: specDay, flightTime: "08:00" } }));
+var akamineLeg = akamine.booking && (akamine.booking.legs.pickup.details || [])[0];
+check("akamine does not store flight details", akamine.ok === true && akamineLeg && !akamineLeg.flightNo && !akamineLeg.flightKind);
+var groupRecord = { repNo: "PDF-GROUP2", numbers: ["PDF-GROUP2", "PDF-GROUP2B"] };
+check("a companion number stays on its own consent record", S.consentTarget(groupRecord, "PDF-GROUP2B").ok === true && S.consentTarget(groupRecord, "PDF-GROUP2B").number === "PDF-GROUP2B");
+check("a number outside the consent record is refused", S.consentTarget(groupRecord, "PDF-OTHER").ok === false);
+var repBook = S.commitNew(specInput({
+  repNo: "OLDREP", companionNos: ["NEWREP"], name: "旧 代表", email: "oldrep@example.com", phone: "9012000001",
+  returnChoice: "none", idempotencyKey: "rep-base",
+  pickup: { place: "akamine", pax: "4", time: "16:20" }
+}));
+var repCheck = S.saveCheckin({ useShuttle: true, repNo: "OLDREP", companionNos: ["NEWREP"], name: "旧 代表", email: "oldrep@example.com", phone: "9012000001", consent: true, outDate: specDay, inDate: specBack, lang: "en" });
+var repDenied = S.resizeGroup(repBook.booking.token, { removeNos: ["OLDREP"], newRepNo: "NEWREP", name: "新 代表", email: "newrep@example.com", phone: "9012000002", pickupPax: "4", returnPax: "", consent: false, idempotencyKey: "rep-deny" });
+check("representative change without consent keeps the previous record", repDenied.ok === false && repDenied.errors.some(function (error) { return error.key === "resizeConsent"; }) && S.checkins().filter(function (item) { return item.repNo === "OLDREP"; }).length === 1);
+var repChanged = S.resizeGroup(repBook.booking.token, { removeNos: ["OLDREP"], newRepNo: "NEWREP", name: "新 代表", email: "newrep@example.com", phone: "9012000002", pickupPax: "4", returnPax: "", consent: true, idempotencyKey: "rep-ok" });
+var oldConsent = S.checkins().filter(function (item) { return item.id === repCheck.checkin.id; })[0];
+var newConsent = S.checkins().filter(function (item) { return item.consentKind === "rep-change" && item.repNo === "NEWREP"; })[0];
+check("representative change keeps the old consent and stores dates and the document snapshot", repChanged.ok === true && oldConsent && oldConsent.name === "旧 代表" && newConsent && newConsent.id !== oldConsent.id && newConsent.outDate === specDay && newConsent.inDate === specBack && newConsent.docSnapshot && newConsent.docSnapshot.text.length > 0 && newConsent.docSnapshot.lang === "ja" && S.findById(repBook.booking.id).checkinId === newConsent.id);
+var enCheck = S.saveCheckin({ useShuttle: false, repNo: "ENDOC", name: "英語 同意", email: "en@example.com", phone: "9012000099", consent: true, outDate: specDay, inDate: specBack, lang: "en" });
+var resolved = S.resolveConsentView(enCheck.checkin);
+var missingDoc = S.resolveConsentView({ lang: "en", docId: "", textVersion: "missing", docSnapshot: null });
+var otherLang = S.resolveConsentView({ lang: "ko", docId: "notice-2026-11", textVersion: "2026-11", docSnapshot: null });
+check("a saved consent is read from its snapshot and a missing document is not replaced", resolved.ok === true && resolved.source === "snapshot" && resolved.lang === "en" && missingDoc.ok === false && otherLang.ok === true && otherLang.lang === "ko");
+var noneWait = global.OasisI18n.waitOutcome("ja", "waiting", "not_needed");
+var firmWait = global.OasisI18n.waitOutcome("ja", "waiting", "booked");
+var bothWait = global.OasisI18n.waitOutcome("ja", "waiting", "waiting");
+var laterWait = global.OasisI18n.waitOutcome("ja", "later", "waiting");
+check("waitlist wording follows the other direction", noneWait.indexOf("まだ確定していません") >= 0 && noneWait.indexOf("成立しています") < 0 && firmWait.indexOf("確定しています") >= 0 && bothWait.indexOf("どちらの送迎もまだ確定していません") >= 0 && laterWait.indexOf("まだ予約していません") >= 0 && laterWait.indexOf("成立しています") < 0);
+var shuttleLines = S.pdfShuttleLines({
+  side: "pickup", booking: { repNo: "OR-1", companionNos: ["OR-2"] },
+  leg: { status: "booked", carNos: ["1", "2"], pax: 12, place: "airport", flightNo: "NH1", flightKind: "domestic" }
+}, "沖縄 500 あ 1・沖縄 500 あ 2", "済");
+var akamineLines = S.pdfShuttleLines({ side: "pickup", booking: { repNo: "OR-3" }, leg: { status: "booked", carNos: ["2"], pax: 3, place: "akamine", flightNo: "NH9" } }, "", "未");
+var returnLines = S.pdfShuttleLines({ side: "return", booking: { repNo: "OR-4" }, leg: { status: "booked", carNos: ["1"], pax: 4, place: "airport", flightNo: "NH9" } }, "沖縄 500 あ 9", "済");
+check("pdf lines name the shuttle car, vehicle, flight, and check-in", shuttleLines[0].indexOf("【送迎車①・②】") === 0 && shuttleLines[0].indexOf("12名") >= 0 && shuttleLines.join("\n").indexOf("国内線 NH1") >= 0 && shuttleLines.join("\n").indexOf("車両番号：") >= 0 && shuttleLines.join("\n").indexOf("受付番号：OR-1・OR-2") >= 0 && akamineLines.join("\n").indexOf("NH9") < 0 && akamineLines.join("\n").indexOf("赤嶺駅") >= 0 && akamineLines.join("\n").indexOf("チェックイン未") >= 0 && returnLines.join("\n").indexOf("NH9") < 0 && returnLines.join("\n").indexOf("国内線") < 0 && returnLines.join("\n").indexOf("国際線") < 0);
+var previewNone = global.OasisI18n.waitPreview("ja", "waiting", "not_needed", "new");
+var previewMixed = global.OasisI18n.waitPreview("ja", "waiting", "booked", "new");
+var previewBothP = global.OasisI18n.waitPreview("ja", "waiting", "waiting", "new");
+var previewLaterP = global.OasisI18n.waitPreview("ja", "waiting", "later", "new");
+var previewAdd = global.OasisI18n.waitPreview("ja", "booked", "waiting", "add");
+var enPreview = global.OasisI18n.waitPreview("en", "waiting", "not_needed", "new");
+var zhPreview = global.OasisI18n.waitPreview("zh-Hant", "waiting", "not_needed", "new");
+var koPreview = global.OasisI18n.waitPreview("ko", "waiting", "not_needed", "new");
+check("wait confirm does not say the request was already accepted", previewNone.title.indexOf("確認") >= 0 && previewNone.lead.indexOf("お申し込みいただきます") >= 0 && previewNone.lead.indexOf("確定していません") >= 0 && previewNone.lead.indexOf("受け付けました") < 0 && previewNone.button.indexOf("申し込む") >= 0);
+check("wait confirm wording follows the other direction", previewMixed.lead.indexOf("通常の送迎予約") >= 0 && previewMixed.button.indexOf("送迎予約・キャンセル待ち") >= 0 && previewBothP.lead.indexOf("どちらの送迎も確定していません") >= 0 && previewLaterP.lead.indexOf("後日") >= 0 && previewAdd.lead.indexOf("すでに確定") >= 0);
+check("wait confirm stays prospective in every language", enPreview.lead.indexOf("about to request") >= 0 && enPreview.lead.indexOf("was accepted") < 0 && zhPreview.lead.indexOf("將以候補申請") >= 0 && zhPreview.lead.indexOf("已受理") < 0 && koPreview.lead.indexOf("신청합니다") >= 0 && koPreview.lead.indexOf("접수했습니다") < 0);
+var tall = S.pdfStackHeight([{ lines: ["a", "b", "c", "d"] }], 18);
+var pair = S.pdfStackHeight([{ lines: ["a", "b"] }, { lines: ["c"] }], 18);
+check("pdf row height includes every wrapped line and the gap under the last line", tall === 4 * 18 + 8 && pair === (2 * 18 + 8) + (18 + 8) && pair > 3 * 18);
+var sectionSplit = S.layoutPages([
+  { type: "time", section: "schedule", height: 40 },
+  { type: "section", section: "idle", height: 20, breakBefore: true, continueHeight: 10, continueText: "送迎予約なし（続き）" },
+  { type: "idle", section: "idle", height: 20, continueHeight: 10, continueText: "送迎予約なし（続き）" }
+], 100);
+check("the non-shuttle section can start together on the next page", sectionSplit.length === 2 && sectionSplit[1][0].type === "section" && sectionSplit[1][0].section === "idle");
+var seededBook = S.findById("pdf-book1");
+var seededGroup = S.findById("pdf-group1");
+var seededTaxi = S.findById("pdf-taxi1");
+var seededStation = S.findById("sample-takahashi");
+check("sample flights keep an explicit domestic or international kind", seededBook.legs.pickup.flightKind === "domestic" && seededGroup.legs.pickup.flightKind === "international" && seededTaxi.legs.pickup.flightKind === "international" && seededTaxi.legs.pickup.flightNo === "OZ117" && !seededStation.legs.pickup.flightNo);
+var openingsBefore = S.daySlots("2026-12-28").map(function (slot) { return slot.time + ":" + slot.available + ":" + slot.used; }).join(",");
+S.searchBookings("青木");
+S.searchBookings("PDF-GROUP1B");
+var openingsAfter = S.daySlots("2026-12-28").map(function (slot) { return slot.time + ":" + slot.available + ":" + slot.used; }).join(",");
+check("searching bookings does not change the openings", openingsBefore === openingsAfter && S.searchBookings("青木").some(function (booking) { return booking.id === "pdf-book1"; }) && S.searchBookings("PDF-GROUP1B").some(function (booking) { return booking.id === "pdf-group1"; }));
+var customerSrc = fs.readFileSync(__dirname + "/js/customer.js", "utf8");
+var staffSrc = fs.readFileSync(__dirname + "/js/staff.js", "utf8");
+check("a failed save does not open the done page", customerSrc.indexOf("if (!result.ok)") >= 0 && customerSrc.indexOf("location.hash = \"#/reserve/done\"") > customerSrc.indexOf("if (!result.ok)"));
+check("the day pdf uses the whole selected day", staffSrc.indexOf("dayBookings(date, false)") >= 0 && staffSrc.indexOf("ui.filter") > 0 && staffSrc.indexOf("downloadDayPdf") >= 0);
+var pdfPages = S.layoutPages([
+  { section: "wait", height: 30, follow: 20 },
+  { section: "wait", height: 80, continueHeight: 16, continueText: "キャンセル待ち（未確定・続き）" },
+  { section: "wait", height: 80, continueHeight: 16, continueText: "キャンセル待ち（未確定・続き）" }
+], 100);
+check("pdf continuation repeats the section heading", pdfPages.length >= 2 && pdfPages[1][0].type === "continue" && pdfPages[1][0].text.indexOf("続き") >= 0);
+var queueRows = [{ date: "2026-12-28", time: "10:00", side: "pickup", name: "A" }, { date: "2026-12-28", time: "10:00", side: "pickup", name: "B" }];
+var queueOrders = S.waitOrders(queueRows);
+var keptOrder = queueRows.map(function (row, index) { return { name: row.name, order: queueOrders[index] }; }).filter(function (row) { return row.name === "B"; });
+check("filtering a waitlist does not renumber the remaining order", keptOrder[0].order === 2);
 
 if (failed) {
   console.error(failed + " failed");

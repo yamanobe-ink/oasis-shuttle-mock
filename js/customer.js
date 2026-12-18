@@ -28,7 +28,7 @@
       mode: "new", lang: lang(), repNo: "", companionNos: [], name: "", email: "",
       phoneCc: "+81", phone: "", outDate: "", inDate: "", note: "",
       pickupChoice: "book", returnChoice: "book",
-      pickup: { place: "airport", vehicles: "1", pax: "", luggage: "0", time: "", flightNo: "", flightDate: "", flightTime: "" },
+      pickup: { place: "airport", vehicles: "1", pax: "", luggage: "0", time: "", flightNo: "", flightDate: "", flightTime: "", flightKind: "" },
       return: { place: "airport", vehicles: "1", pax: "", luggage: "0", time: "" },
       consent: false, idempotencyKey: "", token: "", side: "", was: "", mode: "new"
     };
@@ -91,7 +91,7 @@
   function errorBox() {
     if (!ui.errors.length && !ui.slotProblems.length) return "";
     var items = ui.errors.map(errText);
-    if (ui.slotProblems.length) items.push(t("slotBanner"));
+    if (ui.slotProblems.length) items.push(t("waitUnavailable"));
     var unique = [];
     items.forEach(function (item) { if (unique.indexOf(item) < 0) unique.push(item); });
     return '<div class="error-summary"><strong>' + esc(t("summaryError")) + "</strong><ul>" + unique.map(function (item) {
@@ -187,14 +187,21 @@
   function carDate(input, fallback) {
     return (input && input.date) || fallback;
   }
+  function partyCount(d) {
+    if (!d) return 1;
+    if (d.mode === "add") {
+      var booking = S().findByToken(d.token);
+      return booking ? S().receptionCount(booking.repNo, booking.companionNos) : 1;
+    }
+    return S().receptionCount(d.repNo, d.companionNos);
+  }
   function carSlots(d) {
     var rows = [];
+    var many = partyCount(d);
     function add(side, fallback, input, choice) {
-      if (choice !== "book" || !input) return;
-      if (input.time) rows.push({ side: side, car: "first", date: carDate(input, fallback), time: input.time, units: String(input.vehicles) === "2" && !(input.second && input.second.time) ? Number(input.vehicles) : 1 });
-      if (String(input.vehicles) === "2" && input.second && input.second.time) {
-        rows.push({ side: side, car: "second", date: carDate(input.second, carDate(input, fallback)), time: input.second.time, units: 1 });
-      }
+      if (choice !== "book" || !input || !input.time) return;
+      var need = S().carsForPax(input.pax, many) || 1;
+      rows.push({ side: side, car: "first", date: carDate(input, fallback), time: input.time, units: need });
     }
     add("pickup", d.outDate, d.pickup, d.pickupChoice);
     add("return", d.inDate, d.return, d.returnChoice);
@@ -235,27 +242,39 @@
     });
     return total;
   }
-  function timeGrid(side, date, need, selected) {
+  function flightBlocks(isPickup, input, date, time) {
+    if (!isPickup || !input || input.place !== "airport") return false;
+    if (!input.flightKind || !input.flightDate || !input.flightTime) return false;
+    return !S().shuttleAfterFlight(input.flightDate, input.flightTime, input.flightKind, date, time);
+  }
+  function timeGrid(side, date, need, selected, input, isPickup) {
     need = Number(need) || 1;
     var times = S().timesFor ? S().timesFor(date) : S().TIMES;
     var waits = [];
+    var open = 0;
     var grid = '<div class="time-grid">' + times.map(function (time) {
       var info = S().slotInfo(date, time);
       var remain = info.available - otherHold(side, date, time);
       var stopped = !!info.hold;
+      var blocked = flightBlocks(isPickup, input, date, time);
+      if (blocked) return "";
       var full = !stopped && remain < need;
       var disabled = stopped || full;
       var label = disabled ? "" : t("availSlot", { n: Math.max(remain, 0) });
       if (full) waits.push(time);
+      if (!disabled) open += 1;
       return '<button type="button" class="time' + (selected === time ? " selected" : "") + (disabled ? " unavailable" : "") + '" data-action="pick-time" data-side="' + side + '" data-time="' + time + '"' + (disabled ? " disabled" : "") + "><b>" + time + "</b>" + (label ? "<small>" + esc(label) + "</small>" : "") + "</button>";
     }).join("") + "</div>";
+    if (!open && !waits.length) grid += '<div class="info-box">' + esc(t("flightEmpty")) + "</div>";
     if (!waits.length) return grid;
     return grid + '<div class="wait-offers">' + waits.map(function (time) {
-      return '<button type="button" class="btn ghost" data-action="pick-wait" data-side="' + side + '" data-time="' + time + '">' + esc(time) + "　" + esc(t("waitAction")) + "</button>";
+      return '<button type="button" class="btn ghost wait-apply" data-action="pick-wait" data-side="' + side + '" data-time="' + time + '">' + esc(time) + "　" + esc(t("waitAction")) + "</button>";
     }).join("") + "</div>";
   }
   function flightFields(prefix, input, date) {
-    return '<div class="field">' + label(t("flightNo"), true) + '<input class="input" data-bind="' + prefix + '.flightNo" value="' + esc(input.flightNo) + '" placeholder="GK305">' + fieldError("flightNo") + "</div>" +
+    var kind = '<div class="field">' + label(t("flightKind"), true) + '<div class="choice-row"><label class="choice"><input type="radio" name="' + prefix + 'Kind" data-bind="' + prefix + '.flightKind" value="domestic"' + (input.flightKind === "domestic" ? " checked" : "") + "> " + esc(t("domestic")) + '</label><label class="choice"><input type="radio" name="' + prefix + 'Kind" data-bind="' + prefix + '.flightKind" value="international"' + (input.flightKind === "international" ? " checked" : "") + "> " + esc(t("international")) + "</label></div>" + fieldError("flightKind") + "</div>";
+    if (input.flightKind === "international") kind += '<div class="info-box">' + esc(t("flightIntlNote")) + "</div>";
+    return kind + '<div class="field">' + label(t("flightNo"), true) + '<input class="input" data-bind="' + prefix + '.flightNo" value="' + esc(input.flightNo) + '" placeholder="GK305">' + fieldError("flightNo") + "</div>" +
       '<div class="flight-when"><div class="field">' + label(t("flightDate"), true) + '<input class="input" type="date" data-bind="' + prefix + '.flightDate" value="' + esc(input.flightDate || date) + '">' + fieldError("flightDate") + '</div>' +
       '<div class="field">' + label(t("flightTime"), true) + '<input class="input" type="time" data-bind="' + prefix + '.flightTime" value="' + esc(input.flightTime) + '">' + fieldError("flightTime") + "</div></div>";
   }
@@ -268,15 +287,17 @@
       '<option value="akamine"' + (input.place === "akamine" ? " selected" : "") + ">" + esc(t("placeAkamine")) + "</option>" +
       "</select>" + fieldError(side + "Place") + "</div>";
     if (isPickup && input.place === "airport") html += flightFields(side, input, date);
-    html += '<div class="field">' + label(t("pax"), true) + '<input class="input" type="number" min="1" step="1" inputmode="numeric" data-bind="' + side + '.pax" value="' + esc(input.pax) + '">' + fieldError(side + "Pax") + "</div>";
-    html += '<div aria-live="polite" data-car-summary>' + carSummary(input.pax) + "</div>";
+    var many = partyCount(draft());
+    var cap = many >= 2 ? 18 : 8;
+    html += '<div class="field">' + label(t("pax"), true) + '<input class="input" type="number" min="1" max="' + cap + '" step="1" inputmode="numeric" data-bind="' + side + '.pax" value="' + esc(input.pax) + '">' + (many < 2 ? '<p class="hint">' + esc(t("paxSingleHint")) + "</p>" : "") + fieldError(side + "Pax") + "</div>";
+    html += '<div aria-live="polite" data-car-summary>' + carSummary(input.pax, many) + "</div>";
     html += '<div class="field">' + label(t("luggage"), true) + '<input class="input" type="number" min="0" step="1" inputmode="numeric" data-bind="' + side + '.luggage" value="' + esc(input.luggage) + '"><p class="hint">' + esc(t("luggageHint")) + "</p>" + fieldError(side + "Luggage") + "</div>";
-    var judged = S().carsForPax(input.pax);
+    var judged = S().carsForPax(input.pax, many);
     html += '<div class="field">' + label(t("shuttleDate"), true) + '<p><strong>' + esc(I().formatYmd(lang(), date)) + "（" + esc(I().weekday(lang(), date)) + "）</strong></p><p class=\"hint\">" + esc(t("dateFixed")) + "</p>" + deadlineLine(side, date) + "</div>";
     html += windowNote(date);
     var win = S().windowState(date);
     if (win.state === "open" && judged) {
-      html += '<div class="field"><div class="time-head"><strong>' + esc(timeLabel) + "</strong><span class=\"hint\">" + esc(t("pickTime")) + "</span></div>" + timeGrid(side, carDate(input, date), judged, input.time) + fieldError(side + "Time") + "</div>";
+      html += '<div class="field"><div class="time-head"><strong>' + esc(timeLabel) + "</strong><span class=\"hint\">" + esc(t("pickTime")) + "</span></div>" + timeGrid(side, carDate(input, date), judged, input.time, input, isPickup) + fieldError(side + "Time") + "</div>";
     }
     if (side === "return") html += '<p class="hint">' + esc(t("returnVisit")) + "</p>";
     return html;
@@ -315,7 +336,7 @@
       html += kv(t("vehicles"), leg.details.filter(function (detail) { return detail.status === "booked" || detail.status === "waiting" || detail.status === "taxi_wait" || detail.status === "alphard"; }).map(function (detail) {
         return detail.carNo ? t("shuttleCar", { n: detail.carNo }) : I().statusName(lang(), detail.status);
       }).join(" / "));
-      if (head.flightNo) html += kv(t("flightLabel"), head.flightNo + " / " + I().formatYmd(lang(), head.flightDate) + " " + head.flightTime);
+      if (head.flightNo) html += kv(t("flightLabel"), (head.flightKind ? t(head.flightKind === "international" ? "international" : "domestic") + " / " : "") + head.flightNo + " / " + I().formatYmd(lang(), head.flightDate) + " " + head.flightTime);
       if (side === "return" && head.time && head.status !== "cancelled") {
         var bits = head.time.split(":");
         var total = Number(bits[0]) * 60 + Number(bits[1]) - 10;
@@ -330,7 +351,7 @@
       html += kv(t("vehicles"), t("vehicleCount", { n: leg.vehicles }));
       html += kv(t("pax"), t("people", { n: leg.pax }));
       html += kv(t("luggage"), t("luggageCount", { n: leg.luggage }));
-      if (leg.flightNo) html += kv(t("flightLabel"), leg.flightNo + " / " + I().formatYmd(lang(), leg.flightDate) + " " + leg.flightTime);
+      if (leg.flightNo) html += kv(t("flightLabel"), (leg.flightKind ? t(leg.flightKind === "international" ? "international" : "domestic") + " / " : "") + leg.flightNo + " / " + I().formatYmd(lang(), leg.flightDate) + " " + leg.flightTime);
       if (side === "return" && leg.time) html += '<p class="hint">' + esc(t("returnVisitTime", { time: leg.time, arrive: "" })) + "</p>";
     }
     return html + "</article>";
@@ -339,15 +360,18 @@
     var choice = side === "pickup" ? d.pickupChoice : d.returnChoice;
     var input = d[side];
     var date = side === "pickup" ? d.outDate : d.inDate;
-    var status = choice === "book" ? "booked" : choice === "none" ? "not_needed" : "later";
+    var need = S().carsForPax(input.pax, partyCount(d)) || Number(input.vehicles) || 1;
+    var info = input.time ? S().slotInfo(input.date || date, input.time) : null;
+    var waitingSide = choice === "book" && info && !info.hold && info.available < need;
+    var status = waitingSide ? "waiting" : choice === "book" ? "booked" : choice === "none" ? "not_needed" : "later";
     var fake = {
       outDate: d.outDate, inDate: d.inDate,
       legs: { pickup: {}, return: {} }
     };
-    var judgedCars = S().carsForPax(input.pax);
+    var judgedCars = S().carsForPax(input.pax, partyCount(d));
     fake.legs[side] = {
       status: status, place: input.place, vehicles: judgedCars || input.vehicles, pax: input.pax, luggage: input.luggage,
-      date: date, time: input.time, flightNo: input.flightNo, flightDate: input.flightDate, flightTime: input.flightTime
+      date: date, time: input.time, flightNo: input.flightNo, flightDate: input.flightDate, flightTime: input.flightTime, flightKind: input.flightKind || ""
     };
     fake.legs[side === "pickup" ? "return" : "pickup"] = { status: "later" };
     var html = cardFromLeg(fake, side);
@@ -435,6 +459,9 @@
     var preview = returnPreview(d);
     var html = '<h1>' + esc(t("title")) + "</h1><p class=\"lead\">" + esc(t("lead")) + "</p>" + errorBox();
     html += '<form data-form="customer">';
+    if (d.checkinId) {
+      html += '<section class="section-card"><h2>' + esc(t("shuttleUseTitle")) + "</h2><p>" + esc(t("shuttleUseLead")) + "</p>" + kv(t("outDate"), I().formatYmd(lang(), d.outDate) + "（" + I().weekday(lang(), d.outDate) + "）") + kv(t("inDate"), I().formatYmd(lang(), d.inDate) + "（" + I().weekday(lang(), d.inDate) + "）") + '<p><a href="#/checkin/form" data-action="edit-checkin">' + esc(t("editRegistered")) + "</a></p></section>";
+    } else {
     html += '<div class="field">' + label(t("checkinRepNo"), true, "repNo") + '<input class="input" id="repNo" data-bind="repNo" value="' + esc(d.repNo) + '" placeholder="' + esc(t("repPh")) + '"><p class="hint">' + esc(t("repHint")) + "</p>" + fieldError("repNo") + "</div>";
     html += '<div class="field">' + label(t("checkinExtraTitle"), false) + '<p class="hint">' + esc(t("checkinExtraBody")) + '</p><p class="hint checkin-extra-note">' + esc(t("checkinExtraNote")) + "</p>" + fieldError("companions");
     (d.companionNos || []).forEach(function (no, index) {
@@ -447,6 +474,7 @@
     var rentalMin = d.pickupChoice === "book" ? min : S().addDays(today, -370);
     html += '<div class="field">' + label(t("outDate"), true, "outDate") + '<input class="input" id="outDate" type="date" data-bind="outDate" min="' + rentalMin + '" max="' + max + '" value="' + esc(d.outDate) + '">' + (d.pickupChoice === "book" ? "" : '<p class="hint">' + esc(t("pastRentalHint")) + "</p>") + fieldError("outDate") + fieldError("pickupChoice") + "</div>";
     html += '<div class="field">' + label(t("inDate"), true) + '<input class="input" type="date" data-bind="inDate" min="' + esc(d.outDate || min) + '" max="' + far + '" value="' + esc(d.inDate) + '"><p class="hint">' + esc(t("dateHint")) + "</p>" + fieldError("inDate") + fieldError("returnChoice") + "</div>";
+    }
     html += '<div class="info-box">' + esc(t("roundTripHint")) + "</div>";
     html += '<div class="field"><div class="section-card"><h2>' + esc(t("pickupSection")) + "</h2>" + choiceButtons("pickup", d.pickupChoice) + (d.pickupChoice === "book" ? deadlineLine("pickup", d.outDate) + windowNote(d.outDate) : "") + "</div></div>";
     html += '<div class="field"><div class="section-card"><h2>' + esc(t("returnSection")) + "</h2>" + choiceButtons("return", d.returnChoice) + (preview ? '<div class="warn-box"><strong>' + esc(t("tooFarTitle")) + "</strong><p>" + esc(t("tooFarBody", { opens: I().formatYmd(lang(), preview.opens) })) + "</p></div>" : "") + (d.returnChoice === "book" ? deadlineLine("return", d.inDate) + windowNote(d.inDate) : "") + "</div></div>";
@@ -458,7 +486,7 @@
 
   function whenPage() {
     var d = draft();
-    var html = '<h1>' + esc(t("stepWhen")) + "</h1><p class=\"lead\">" + esc(t("timeNote")) + "</p>" + errorBox();
+    var html = '<h1>' + esc(t("stepWhen")) + "</h1><p class=\"lead\">" + esc(t("timeNote")) + "</p>" + (d.flightCleared ? '<div class="info-box">' + esc(t("flightCleared")) + "</div>" : "") + errorBox();
     var later = d.returnChoice === "later" ? S().windowState(d.inDate) : null;
     if (later && later.state === "tooFar") html += '<div class="warn-box"><strong>' + esc(t("tooFarTitle")) + "</strong><p>" + esc(t("tooFarBody", { opens: I().formatYmd(lang(), later.opens) })) + "</p></div>";
     html += '<form data-form="customer">';
@@ -469,18 +497,38 @@
     return shell("when", html);
   }
 
+  function draftSideStatus(d, side) {
+    var choice = side === "pickup" ? d.pickupChoice : d.returnChoice;
+    if (choice === "none") return "not_needed";
+    if (choice !== "book") return "later";
+    var input = d[side] || {};
+    var date = side === "pickup" ? d.outDate : d.inDate;
+    var need = S().carsForPax(input.pax, partyCount(d)) || Number(input.vehicles) || 1;
+    var info = input.time ? S().slotInfo(input.date || date, input.time) : null;
+    if (info && !info.hold && info.available < need) return "waiting";
+    return "booked";
+  }
   function confirmPage() {
     var d = draft();
-    var html = '<h1>' + esc(t("confirmTitle")) + "</h1><p class=\"lead\">" + esc(t("confirmLead")) + "</p>" + errorBox() + arrivalWarn(d);
+    var pickupState = draftSideStatus(d, "pickup");
+    var returnState = draftSideStatus(d, "return");
+    var waitingDraft = pickupState === "waiting" || returnState === "waiting";
+    var preview = waitingDraft ? I().waitPreview(lang(), pickupState, returnState, "new") : null;
+    var html = '<h1>' + esc(preview ? preview.title : t("confirmTitle")) + "</h1><p class=\"lead\">" + esc(preview ? preview.lead : t("confirmLead")) + "</p>" + errorBox() + arrivalWarn(d);
     html += cardFromDraft(d, "pickup") + cardFromDraft(d, "return");
-    html += '<section class="section-card"><h2>' + esc(t("name")) + "</h2>" + kv(t("repNo"), d.repNo) + kv(t("companions"), (d.companionNos || []).filter(Boolean).join(", ") || t("noneShort")) + kv(t("name"), d.name) + kv(t("email"), d.email) + kv(t("phone"), d.phoneCc + " " + d.phone) + kv(t("note"), d.note || t("noneShort")) + '<a href="#/reserve/info">' + esc(t("editInput")) + "</a></section>";
-    html += '<form data-form="customer"><p class="hint">' + esc(t("agreedNote")) + ' <a href="#/reserve/notes">' + esc(t("reviewNotes")) + "</a></p><p class=\"hint\">" + esc(t("submitNote")) + "</p>";
+    if (d.checkinId) {
+      html += '<section class="section-card"><h2>' + esc(t("shuttleUseTitle")) + "</h2><p>" + esc(t("shuttleUseLead")) + "</p>" + kv(t("outDate"), I().formatYmd(lang(), d.outDate)) + kv(t("inDate"), I().formatYmd(lang(), d.inDate)) + kv(t("note"), d.note || t("noneShort")) + '<a href="#/checkin/form" data-action="edit-checkin">' + esc(t("editRegistered")) + "</a></section>";
+    } else {
+      html += '<section class="section-card"><h2>' + esc(t("name")) + "</h2>" + kv(t("repNo"), d.repNo) + kv(t("companions"), (d.companionNos || []).filter(Boolean).join(", ") || t("noneShort")) + kv(t("name"), d.name) + kv(t("email"), d.email) + kv(t("phone"), d.phoneCc + " " + d.phone) + kv(t("outDate"), d.outDate) + kv(t("inDate"), d.inDate) + kv(t("note"), d.note || t("noneShort")) + '<a href="#/reserve/info">' + esc(t("editInput")) + "</a></section>";
+    }
+    html += '<form data-form="customer"><p class="hint">' + esc(t("agreedNote")) + ' <a href="#/reserve/notes">' + esc(t("reviewNotes")) + "</a></p>";
+    if (!canWait(d)) html += '<p class="hint">' + esc(t("submitNote")) + "</p>";
     if (ui.processing) html += '<div class="info-box" role="status">' + esc(t("processing")) + "</div>";
     else if (deadlineClosed(d.pickupChoice === "book" ? d.outDate : "") || deadlineClosed(d.returnChoice === "book" ? d.inDate : "") || deadlineErrorFor("")) html += deadlineAlert();
-    if (!ui.processing && canWait(d)) html += '<div class="info-box">' + esc(t("waitNote")) + "</div>";
-    html += '<div class="actions row"><a class="btn ghost" href="' + ((d.pickupChoice === "book" || d.returnChoice === "book") ? "#/reserve/when" : "#/reserve/info") + '">' + esc(t("editWhen")) + '</a>';
-    if (canWait(d) && !ui.processing) html += '<button type="button" class="btn primary" data-action="submit-wait">' + esc(t("waitAction")) + "</button>";
-    html += '<button type="button" class="btn primary" data-action="submit-new"' + (ui.processing ? " disabled" : "") + ">" + esc(ui.processing ? t("processingShort") : t("submit")) + "</button></div></form>";
+    html += '<div class="actions"><a class="btn ghost" href="' + ((d.pickupChoice === "book" || d.returnChoice === "book") ? "#/reserve/when" : "#/reserve/info") + '">' + esc(t("editWhen")) + "</a>";
+    if (canWait(d) && !ui.processing) html += '<button type="button" class="btn primary" data-action="submit-wait">' + esc(preview ? preview.button : t("waitAction")) + "</button>";
+    else html += '<button type="button" class="btn primary" data-action="submit-new"' + (ui.processing ? " disabled" : "") + ">" + esc(ui.processing ? t("processingShort") : t("submit")) + "</button>";
+    html += "</div></form>";
     return shell("confirm", html);
   }
 
@@ -489,8 +537,28 @@
     try { last = JSON.parse(sessionStorage.getItem(LAST_KEY) || "null"); } catch (e) { last = null; }
     var booking = last && S().findByToken(last.token);
     if (!booking) return shell("done", '<h1>' + esc(t("notFound")) + '</h1><a class="btn primary" href="#/">' + esc(t("newBooking")) + "</a>");
-    var waiting = booking.legs.pickup.status === "waiting" || booking.legs.pickup.status === "taxi_wait" || booking.legs.return.status === "waiting" || booking.legs.return.status === "taxi_wait";
-    var html = '<div class="center"><div class="done-mark" aria-hidden="true">✓</div><h1>' + esc(waiting ? t("doneWaitTitle") : t("doneTitle")) + "</h1><p class=\"lead\">" + esc(waiting ? t("doneWaitLead") : t("doneLead")) + "</p></div>";
+    function sideWaiting(status) { return status === "waiting" || status === "taxi_wait"; }
+    var pickupWait = sideWaiting(booking.legs.pickup.status);
+    var returnWait = sideWaiting(booking.legs.return.status);
+    var waiting = pickupWait || returnWait;
+    var pickupStatus = booking.legs.pickup.status;
+    var returnStatus = booking.legs.return.status;
+    function firmStatus(status) { return status === "booked" || status === "alphard"; }
+    var doneTitle = t("doneTitle");
+    var doneLead = t("doneLead");
+    if (waiting) {
+      doneTitle = t("doneWaitTitle");
+      doneLead = I().waitOutcome(lang(), pickupStatus, returnStatus);
+    } else if (!firmStatus(pickupStatus) && !firmStatus(returnStatus)) {
+      if (pickupStatus === "not_needed" && returnStatus === "not_needed") {
+        doneTitle = t("doneNoneTitle");
+        doneLead = t("doneNoneLead");
+      } else {
+        doneTitle = t("doneLaterTitle");
+        doneLead = t("doneLaterLead");
+      }
+    }
+    var html = '<div class="center"><div class="done-mark" aria-hidden="true">✓</div><h1>' + esc(doneTitle) + "</h1><p class=\"lead\">" + esc(doneLead) + "</p></div>";
     html += cardFromLeg(booking, "pickup") + cardFromLeg(booking, "return");
     html += placeGuide(booking);
     html += '<div class="' + (last.mailOk ? "ok-box" : "warn-box") + '">' + esc(last.mailOk ? t("mailOk") : t("mailFail")) + "<br>" + esc(booking.email) + "</div>";
@@ -529,6 +597,11 @@
     if (state.state === "tooFar") return windowNote(side === "pickup" ? booking.outDate : booking.inDate);
     return deadlineAlert();
   }
+  function checkinMailCard(checkinId) {
+    var mail = (S().load().emails || []).filter(function (item) { return item.kind === "checkinComplete" && item.checkinId === checkinId; })[0];
+    if (!mail) return "";
+    return '<article class="mail-card"><p class="kicker">' + esc(t("mailCustomer")) + "</p><h2>" + esc(mail.subject) + "</h2><pre>" + linkify(mail.body) + "</pre></article>";
+  }
   function procedurePage(booking) {
     var checkedIn = !!booking.checkinId;
     var html = '<div class="center"><div class="done-mark" aria-hidden="true">✓</div><h1>' + esc(t(checkedIn ? "checkinDoneTitle" : "procedureTitle")) + '</h1><p class="lead">' + esc(t(checkedIn ? "checkinDoneLead" : "shuttleUnusedLead")) + "</p></div>";
@@ -544,7 +617,10 @@
     else if (states.indexOf("tooFar") >= 0) html += windowNote(booking.outDate);
     else html += deadlineAlert();
     html += "</section>";
-    if (checkedIn) html += '<p><a href="#/checkin">' + esc(t("checkinNotesLink")) + "</a></p>";
+    if (checkedIn) {
+      html += checkinMailCard(booking.checkinId);
+      html += '<p><a href="#/checkin">' + esc(t("checkinNotesLink")) + "</a></p>";
+    }
     return shell("", html);
   }
   function viewPage(token) {
@@ -611,7 +687,7 @@
       mode: "add", token: token, side: side, lang: lang(), consent: false,
       idempotencyKey: "side-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       was: booking ? booking.legs[side].status : "",
-      fields: { place: "airport", vehicles: "1", pax: "", luggage: "0", time: "", flightNo: "", flightDate: booking ? (side === "pickup" ? booking.outDate : booking.inDate) : "", flightTime: "" }
+      fields: { place: "airport", vehicles: "1", pax: "", luggage: "0", time: "", flightNo: "", flightDate: booking ? (side === "pickup" ? booking.outDate : booking.inDate) : "", flightTime: "", flightKind: "" }
     };
     saveDraft(d);
     return d;
@@ -631,13 +707,21 @@
     if (extra === "confirm") {
       var input = d.fields;
       var fakeDraft = { pickupChoice: side === "pickup" ? "book" : "none", returnChoice: side === "return" ? "book" : "none", outDate: booking.outDate, inDate: booking.inDate, pickup: side === "pickup" ? input : { place: "", vehicles: "", pax: "", luggage: "", time: "" }, return: side === "return" ? input : { place: "", vehicles: "", pax: "", luggage: "", time: "" }, consent: d.consent };
-      var html = '<h1>' + esc(t(d.was === "cancelled" ? "rebookTitle" : "addTitle")) + "</h1>" + errorBox();
+      var otherStatus = booking.legs[side === "pickup" ? "return" : "pickup"].status;
+      var sideWait = !!d.waitChoice && canWait(Object.assign({}, fakeDraft, { mode: "add", token: token, repNo: booking.repNo, companionNos: booking.companionNos }));
+      var addPickup = side === "pickup" ? (sideWait ? "waiting" : "booked") : otherStatus;
+      var addReturn = side === "return" ? (sideWait ? "waiting" : "booked") : otherStatus;
+      var addPreview = sideWait ? I().waitPreview(lang(), addPickup, addReturn, "add") : null;
+      var html = '<h1>' + esc(addPreview ? addPreview.title : t(d.was === "cancelled" ? "rebookTitle" : "addTitle")) + "</h1>" + (addPreview ? '<p class="lead">' + esc(addPreview.lead) + "</p>" : "") + errorBox();
       html += cardFromLeg(booking, side === "pickup" ? "return" : "pickup");
       html += cardFromDraft(fakeDraft, side);
       html += '<form data-form="customer">' + notices().replace('data-bind="consent"', 'data-bind="consent"');
       if (ui.processing) html += '<div class="info-box" role="status">' + esc(t("processing")) + "</div>";
       else if (deadlineClosed(date) || deadlineErrorFor(side)) html += deadlineAlert();
-      html += '<div class="actions row"><a class="btn ghost" href="#/r/' + esc(token) + "/book/" + side + '">' + esc(t("back")) + '</a><button type="button" class="btn primary" data-action="submit-side" data-token="' + esc(token) + '" data-side="' + side + '"' + (ui.processing ? " disabled" : "") + ">" + esc(ui.processing ? t("processingShort") : t("submit")) + "</button></div></form>";
+      html += '<div class="actions"><a class="btn ghost" href="#/r/' + esc(token) + "/book/" + side + '">' + esc(t("back")) + "</a>";
+      if (sideWait && !ui.processing) html += '<button type="button" class="btn primary" data-action="submit-side" data-wait="1" data-token="' + esc(token) + '" data-side="' + side + '">' + esc(addPreview.button) + "</button>";
+      else html += '<button type="button" class="btn primary" data-action="submit-side" data-token="' + esc(token) + '" data-side="' + side + '"' + (ui.processing ? " disabled" : "") + ">" + esc(ui.processing ? t("processingShort") : t("submit")) + "</button>";
+      html += "</div></form>";
       return shell("", html);
     }
     var form = sideFields(side, date, d.fields);
@@ -650,14 +734,16 @@
     var html = '<section class="section-card">';
     html += '<div class="field">' + label(placeLabel, true) + '<select class="select" data-bind="fields.place"><option value="airport"' + (input.place === "airport" ? " selected" : "") + ">" + esc(t("placeAirport")) + '</option><option value="akamine"' + (input.place === "akamine" ? " selected" : "") + ">" + esc(t("placeAkamine")) + "</option></select>" + fieldError("pickupPlace") + fieldError("returnPlace") + fieldError(side + "Place") + "</div>";
     if (side === "pickup" && input.place === "airport") html += flightFields("fields", input, date);
-    html += '<div class="field">' + label(t("pax"), true) + '<input class="input" type="number" min="1" step="1" data-bind="fields.pax" value="' + esc(input.pax) + '">' + fieldError(side + "Pax") + "</div>";
-    html += '<div aria-live="polite" data-car-summary>' + carSummary(input.pax) + "</div>";
-    var judgedSide = S().carsForPax(input.pax);
+    var sideMany = partyCount(draft());
+    var sideCap = sideMany >= 2 ? 18 : 8;
+    html += '<div class="field">' + label(t("pax"), true) + '<input class="input" type="number" min="1" max="' + sideCap + '" step="1" data-bind="fields.pax" value="' + esc(input.pax) + '">' + (sideMany < 2 ? '<p class="hint">' + esc(t("paxSingleHint")) + "</p>" : "") + fieldError(side + "Pax") + "</div>";
+    html += '<div aria-live="polite" data-car-summary>' + carSummary(input.pax, sideMany) + "</div>";
+    var judgedSide = S().carsForPax(input.pax, sideMany);
     html += '<div class="field">' + label(t("luggage"), true) + '<input class="input" type="number" min="0" step="1" data-bind="fields.luggage" value="' + esc(input.luggage) + '"><p class="hint">' + esc(t("luggageHint")) + "</p>" + fieldError(side + "Luggage") + "</div>";
     html += '<div class="field">' + label(t("shuttleDate"), true) + "<p><strong>" + esc(I().formatYmd(lang(), date)) + "</strong></p><p class=\"hint\">" + esc(t("dateFixed")) + "</p>" + deadlineLine(side, date) + "</div>";
     html += windowNote(date);
     if (S().windowState(date).state === "open") {
-      html += '<div class="field"><div class="time-head"><strong>' + esc(timeLabel) + "</strong></div>" + timeGrid("fields", date, judgedSide || 1, input.time) + fieldError(side + "Time") + "</div>";
+      html += '<div class="field"><div class="time-head"><strong>' + esc(timeLabel) + "</strong></div>" + timeGrid("fields", date, judgedSide || 1, input.time, input, side === "pickup") + fieldError(side + "Time") + "</div>";
     }
     if (side === "return") html += '<p class="hint">' + esc(t("returnVisit")) + "</p>";
     return html + "</section>";
@@ -666,11 +752,14 @@
   function mailPage(token) {
     var booking = S().findByToken(token);
     if (!booking) return shell("", '<h1>' + esc(t("notFound")) + "</h1>");
-    var emails = S().emailsFor(booking.id);
+    var emails = S().emailsFor(booking.id).slice();
+    (S().load().emails || []).forEach(function (mail) {
+      if (mail.kind === "checkinComplete" && booking.checkinId && mail.checkinId === booking.checkinId && emails.indexOf(mail) < 0) emails.push(mail);
+    });
     var html = '<h1>' + esc(t("mailTitle")) + "</h1>";
     if (!emails.length) html += '<p class="hint">' + esc(t("mailFail")) + "</p>";
     emails.filter(function (mail) { return mail.role === "customer"; }).forEach(function (mail) {
-      var live = I().buildMail(booking, { kind: mail.kind || "confirm", side: mail.side || "both" }, "customer");
+      var live = mail.kind === "checkinComplete" ? mail : I().buildMail(booking, { kind: mail.kind || "confirm", side: mail.side || "both" }, "customer");
       html += '<article class="mail-card"><p class="kicker">' + esc(t("mailCustomer")) + "</p><h2>" + esc(live.subject) + "</h2><p>" + esc(mail.to) + "</p><p>" + esc(mail.status === "sent" ? t("mailSent") : t("mailFailed")) + "</p><pre>" + linkify(live.body) + "</pre></article>";
     });
     html += '<a class="btn ghost" href="#/r/' + esc(token) + '">' + esc(t("backToBooking")) + "</a>";
@@ -688,7 +777,7 @@
   function checkinState() {
     var raw = sessionStorage.getItem("oasis-checkin-draft");
     var data = raw ? JSON.parse(raw) : null;
-    if (!data) data = { useShuttle: "", repNo: "", name: "", email: "", phone: "", phoneCc: "+81", extraNos: [], consent: false };
+    if (!data) data = { useShuttle: "", repNo: "", name: "", email: "", phone: "", phoneCc: "+81", extraNos: [], outDate: "", inDate: "", consent: false };
     if (!Array.isArray(data.extraNos)) {
       if (Array.isArray(data.companions)) data.extraNos = data.companions.slice();
       else if (typeof data.companions === "string" && data.companions.trim()) data.extraNos = data.companions.split(/[\n,]/).map(function (item) { return item.trim(); }).filter(Boolean);
@@ -752,9 +841,29 @@
     if (open) html += "</section>";
     return html + "</article>";
   }
-  function checkinPage(step) {
-    var copy = global.OasisCheckinCopy || { text: {}, version: "", termsUrl: "" };
-    var lines = (copy.text && copy.text[lang()]) || (copy.text && copy.text.ja) || [];
+  function checkinPage(step, docId, docLang) {
+    if (step === "doc") {
+      var catalog = global.OasisConsentCatalog || { items: [] };
+      var doc = (catalog.items || []).filter(function (item) { return item.id === docId; })[0];
+      var asked = docLang || lang();
+      var ver = "";
+      var hash = String(location.hash || "");
+      var queryAt = hash.indexOf("?");
+      if (queryAt >= 0) ver = new URLSearchParams(hash.slice(queryAt + 1)).get("ver") || "";
+      if (!doc || (ver && ver !== doc.version)) return shell("", "<h1>" + esc(t("docMissing")) + "</h1><p>" + esc(t("docMissingBody")) + "</p>");
+      var lines = doc.text && doc.text[asked];
+      if (!lines || !lines.length) return shell("", "<h1>" + esc(t("docMissing")) + "</h1><p>" + esc(t("docMissingBody")) + "</p>");
+      var pdf = doc.pdf && typeof doc.pdf === "object" ? (doc.pdf[asked] || "") : (doc.pdf || "");
+      var html = "<p>" + esc(t("docVersion")) + " " + esc(doc.version) + "　" + esc(t("docEffective")) + " " + esc(doc.effective) + "　" + esc(asked) + "</p>";
+      html += checkinDocument(lines, doc.termsUrl);
+      if (pdf) html += '<p><a class="btn primary" href="' + esc(pdf) + '" target="_blank" rel="noopener">' + esc(t("openPdf")) + "</a></p>";
+      else html += '<p class="hint">' + esc(t("docNoPdf")) + "</p>";
+      return shell("", html);
+    }
+    var catalogNow = global.OasisConsentCatalog || { items: [], current: "" };
+    var currentDoc = (catalogNow.items || []).filter(function (item) { return item.id === catalogNow.current; })[0] || {};
+    var lines = currentDoc.text && currentDoc.text[lang()];
+    if (!lines || !lines.length) return shell("", "<h1>" + esc(t("docMissing")) + "</h1><p>" + esc(t("docMissingBody")) + "</p>");
     var data = checkinState();
     if (step === "done") {
       var saved = data.token ? S().findByToken(data.token) : null;
@@ -774,9 +883,11 @@
       html += '<div class="field">' + label(t("checkinRepNo"), true) + '<input class="input" name="repNo" value="' + esc(data.repNo) + '">' + fieldError("repNo") + "</div>";
       html += '<div class="field">' + label(t("name"), true) + '<input class="input" name="personName" value="' + esc(data.name) + '">' + fieldError("name") + "</div>";
       html += '<div class="field">' + label(t("email"), true) + '<input class="input" name="email" value="' + esc(data.email) + '">' + fieldError("email") + "</div>";
-      if (yes) html += '<div class="field">' + label(t("phone"), true) + '<input class="input" name="phone" value="' + esc(data.phone) + '">' + fieldError("phone") + "</div>";
+      html += '<div class="field">' + label(t("phone"), true) + '<input class="input" name="phone" value="' + esc(data.phone) + '">' + fieldError("phone") + "</div>";
+      html += '<div class="field">' + label(t("outDate"), true) + '<input class="input" type="date" name="outDate" value="' + esc(data.outDate || "") + '">' + fieldError("outDate") + "</div>";
+      html += '<div class="field">' + label(t("inDate"), true) + '<input class="input" type="date" name="inDate" value="' + esc(data.inDate || "") + '">' + fieldError("inDate") + "</div>";
       html += "</div>";
-      if (yes) {
+      if (true) {
         var extras = data.extraNos || [];
         html += '<section class="checkin-section checkin-extra"><h2>' + esc(t("checkinExtraTitle")) + "</h2>";
         html += "<p>" + esc(t("checkinExtraBody")) + "</p>";
@@ -798,7 +909,7 @@
       html += '<a class="btn ghost" href="#/checkin">' + esc(t("back")) + "</a></div></form>";
       return shell("", html);
     }
-    var text = checkinDocument(lines, copy.termsUrl);
+    var text = checkinDocument(lines, currentDoc.termsUrl || "https://oasis-rent.com/terms.html");
     text += '<form class="checkin-decide" data-form="checkin-choice">' + errorBox();
     text += '<label class="checkin-agree"><input type="checkbox" name="consent"' + (data.consent ? " checked" : "") + "> <span>" + esc(t("checkinConsent")) + "</span></label>";
     text += '<p class="checkin-bridge">' + esc(t("checkinBridge")) + "</p>";
@@ -884,7 +995,7 @@
     if (route.name === "flow" && draft().mode === "add") saveDraft(defaultDraft());
     var html = "";
     if (route.name === "checkin") {
-      html = checkinPage(route.step, route.token);
+      html = checkinPage(route.step, route.token, route.docLang);
     } else if (route.name === "guide") {
       html = guidePage(route.topic);
     } else if (route.name === "flow") {
@@ -898,8 +1009,11 @@
         seeded.phone = pre.phone || "";
         seeded.phoneCc = pre.phoneCc || "+81";
         seeded.companionNos = pre.companions || [];
+        seeded.outDate = pre.outDate || "";
+        seeded.inDate = pre.inDate || "";
+        seeded.pickup.flightDate = pre.outDate || "";
         seeded.checkinId = pre.id || "";
-        seeded.consent = false;
+        seeded.consent = !!pre.keepConsent;
         saveDraft(seeded);
         sessionStorage.removeItem("oasis-checkin-prefill");
       }
@@ -930,9 +1044,13 @@
     document.documentElement.lang = lang();
     if (scrollMode === "keep") window.scrollTo(0, kept);
     else if (scrollMode === "error") {
-      var target = document.querySelector(".error-summary") || document.querySelector(".field-error");
-      if (target) target.scrollIntoView({ block: "start" });
-      else window.scrollTo(0, 0);
+      var bad = document.querySelector(".field-error");
+      var box = bad && bad.closest ? bad.closest(".field") : null;
+      var input = box && box.querySelector("input, select, textarea");
+      var summary = document.querySelector(".error-summary");
+      if (summary) summary.scrollIntoView({ block: "start" });
+      if (input && input.focus) input.focus({ preventScroll: true });
+      else if (!summary && bad) bad.scrollIntoView({ block: "center" });
     } else window.scrollTo(0, 0);
     scrollMode = "route";
     lastDeadlineSig = deadlineSignature();
@@ -1042,8 +1160,11 @@
     });
     var info = d.fields.time ? S().slotInfo(date, d.fields.time) : null;
     ui.slotProblems = [];
-    if (info && (info.capacity === 0 || info.available < Number(d.fields.vehicles || 1))) {
-      ui.slotProblems = [{ sides: [side], date: date, time: d.fields.time, capacity: info.capacity, available: info.available, closed: info.capacity === 0 }];
+    var sideNeed = S().carsForPax(d.fields.pax, S().receptionCount(booking.repNo, booking.companionNos)) || 1;
+    if (info && (info.hold || info.available < sideNeed)) {
+      if (!(d.waitChoice && !info.hold && info.available < sideNeed)) {
+        ui.slotProblems = [{ sides: [side], date: date, time: d.fields.time, capacity: info.capacity, available: info.available, closed: info.capacity === 0, hold: !!info.hold }];
+      }
     }
     if (ui.errors.length || ui.slotProblems.length) { scrollMode = "error"; paint(); return; }
     location.hash = "#/r/" + token + "/book/" + side + "/confirm";
@@ -1055,7 +1176,7 @@
     ui.errors = [];
     ui.slotProblems = [];
     var d = ensureSide(token, side);
-    var payload = Object.assign({ consent: !!d.consent, idempotencyKey: d.idempotencyKey, lang: lang() }, d.fields);
+    var payload = Object.assign({ consent: !!d.consent, idempotencyKey: d.idempotencyKey, lang: lang(), asWait: !!d.waitChoice }, d.fields);
     var kind = d.was === "cancelled" ? "rebook" : "add";
     paint();
     var opened = S().openReceipt("add", payload, S().fingerprintSide(token, side, payload));
@@ -1132,10 +1253,36 @@
       var picked = draft();
       if (picked.mode === "add") picked.fields.time = node.dataset.time;
       else setPath(picked, node.dataset.side + ".time", node.dataset.time);
-      picked.waitChoice = action === "pick-wait";
+      picked.waitChoice = ["pickup", "return"].some(function (side) {
+        var choice = side === "pickup" ? picked.pickupChoice : picked.returnChoice;
+        var input = picked[side];
+        if (choice !== "book" || !input || !input.time) return false;
+        var when = side === "pickup" ? picked.outDate : picked.inDate;
+        var cars = S().carsForPax(input.pax, partyCount(picked)) || 1;
+        var slot = S().slotInfo(when, input.time);
+        return slot && !slot.hold && slot.available < cars;
+      });
+      if (action === "pick-time") picked.flightCleared = false;
       saveDraft(picked);
+      if (action === "pick-wait" && picked.mode !== "add") { nextWhen(); return true; }
       scrollMode = "keep";
       paint();
+      return true;
+    }
+    if (action === "edit-checkin") {
+      var current = draft();
+      var record = (S().load().checkins || []).filter(function (item) { return item.id === current.checkinId; })[0];
+      if (record) {
+        saveCheckinState({
+          id: record.id, useShuttle: "yes", consent: true,
+          repNo: record.repNo, name: record.name, email: record.email,
+          phone: record.phone, phoneCc: record.phoneCc || "+81",
+          extraNos: (record.numbers || []).filter(function (no) { return no !== record.repNo; }),
+          outDate: record.outDate || current.outDate || "",
+          inDate: record.inDate || current.inDate || ""
+        });
+      }
+      location.hash = "#/checkin/form";
       return true;
     }
     if (action === "next-notes") { nextNotes(); return true; }
@@ -1176,20 +1323,40 @@
     }
     return false;
   }
-  function carSummary(value) {
+  function clearStaleTime(d) {
+    function wipeFlight(input) {
+      if (!input || input.place === "airport") return;
+      input.flightNo = "";
+      input.flightDate = "";
+      input.flightTime = "";
+      input.flightKind = "";
+    }
+    wipeFlight(d.pickup);
+    if (d.fields && d.side === "pickup") wipeFlight(d.fields);
+    function check(input, date, pickup) {
+      if (!input || !input.time || !pickup || input.place !== "airport") return;
+      if (!input.flightKind || !input.flightDate || !input.flightTime) return;
+      if (!S().shuttleAfterFlight(input.flightDate, input.flightTime, input.flightKind, date, input.time)) {
+        input.time = "";
+        d.waitChoice = false;
+        d.flightCleared = true;
+      }
+    }
+    if (d.mode === "add") {
+      var booking = S().findByToken(d.token);
+      check(d.fields, booking ? (d.side === "pickup" ? booking.outDate : booking.inDate) : "", d.side === "pickup");
+    } else check(d.pickup, d.outDate, true);
+    saveDraft(d);
+  }
+  function carSummary(value, receptions) {
   var n = Number(value);
   if (!Number.isInteger(n) || n < 1) return "";
-  if (n >= 19) return '<div class="warn-box">' + esc(t("paxConsult")) + '</div>';
-  var cars = S().carsForPax(n);
+  var limit = S().paxLimitError(n, receptions);
+  if (limit) return '<div class="warn-box">' + esc(t(limit.key)) + "</div>";
+  var cars = S().carsForPax(n, receptions);
   var language = lang().slice(0, 2);
   var unit = {ja:"台", zh:"台", ko:"대", en:""}[language] || "";
-  var capacity = {
-    ja:"送迎車は1台につき、お子さまを含めて9名までご乗車いただけます。",
-    en:"Each shuttle seats up to 9 passengers, including children.",
-    zh:"每台接送車最多可乘坐9人，含兒童。",
-    ko:"송영차 1대당 어린이를 포함해 최대 9명까지 탑승하실 수 있습니다."
-  };
-  return '<div style="padding:10px 12px;margin:8px 0 12px;background:#eef9fb;border:1px solid #b3dfe6;border-radius:10px"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.94rem;font-weight:600">' + esc(t("vehicles")) + '<strong style="font-size:inherit;color:#006d80;white-space:nowrap">' + cars + unit + '</strong></div><p class="hint" style="margin:5px 0 0">' + esc(capacity[language] || capacity.en) + '</p></div>';
+  return '<div class="car-summary"><div class="car-summary-row">' + esc(t("vehicles")) + '<strong>' + cars + unit + '</strong></div></div>';
 }
   function handleInput(event) {
     var el = event.target;
@@ -1200,7 +1367,7 @@
       setPath(d, el.dataset.bind, value);
       if (el.dataset.bind.endsWith(".pax")) {
         var summary = el.closest(".field").nextElementSibling;
-        if (summary && summary.hasAttribute("data-car-summary")) summary.innerHTML = carSummary(value);
+        if (summary && summary.hasAttribute("data-car-summary")) summary.innerHTML = carSummary(value, partyCount(d));
       }
       if (el.dataset.bind === "fields.place" && value === "airport" && !d.fields.flightDate) {
         var booking = S().findByToken(d.token);
@@ -1221,7 +1388,8 @@
     var bind = event.target.dataset.bind || "";
     if (bind === "consent") return true;
     if (event.target.dataset.companion != null) return true;
-    if (bind === "repNo" || bind === "name" || bind === "email" || bind === "phone" || bind === "note" || /\.(luggage|flightNo|flightTime|flightDate)$/.test(bind)) return true;
+    if (/\.flight(Kind|Time|Date)$/.test(bind) || bind.indexOf(".place") >= 0) clearStaleTime(draft());
+    if (bind === "repNo" || bind === "name" || bind === "email" || bind === "phone" || bind === "note" || /\.(luggage|flightNo)$/.test(bind)) return true;
     scrollMode = "keep";
     paint();
     return true;
@@ -1250,9 +1418,15 @@
         draftCheckin.name = body.get("personName") || "";
         draftCheckin.email = body.get("email") || "";
         draftCheckin.phone = body.get("phone") || "";
+        draftCheckin.outDate = body.get("outDate") || "";
+        draftCheckin.inDate = body.get("inDate") || "";
         draftCheckin.extraNos = body.getAll("extraNo");
         draftCheckin.consent = !!body.get("consent");
         saveCheckinState(draftCheckin);
+        var dateErrors = [];
+        if (!draftCheckin.outDate) dateErrors.push({ field: "outDate", key: "outRequired" });
+        if (!draftCheckin.inDate) dateErrors.push({ field: "inDate", key: "inRequired" });
+        if (dateErrors.length) { ui.errors = dateErrors; scrollMode = "error"; paint(); return true; }
         var extraNos = (draftCheckin.extraNos || []).map(function (item) { return String(item || "").trim(); }).filter(Boolean);
         var savedCheckin = S().saveCheckin({
           useShuttle: draftCheckin.useShuttle === "yes",
@@ -1262,10 +1436,29 @@
           phone: draftCheckin.phone,
           phoneCc: draftCheckin.phoneCc,
           companionNos: extraNos,
+          outDate: draftCheckin.outDate,
+          inDate: draftCheckin.inDate,
+          checkinId: draftCheckin.id || "",
           consent: draftCheckin.consent,
           lang: lang()
         });
         if (!savedCheckin.ok) { ui.errors = savedCheckin.errors || []; scrollMode = "error"; paint(); return true; }
+        if (savedCheckin.updated) {
+          sessionStorage.setItem("oasis-checkin-prefill", JSON.stringify({
+            id: savedCheckin.checkin.id,
+            repNo: savedCheckin.checkin.repNo,
+            name: savedCheckin.checkin.name,
+            email: savedCheckin.checkin.email,
+            phone: savedCheckin.checkin.phone,
+            phoneCc: savedCheckin.checkin.phoneCc,
+            companions: (savedCheckin.checkin.numbers || []).filter(function (no) { return no !== savedCheckin.checkin.repNo; }),
+            outDate: savedCheckin.checkin.outDate,
+            inDate: savedCheckin.checkin.inDate,
+            keepConsent: true
+          }));
+          location.hash = "#/reserve/info";
+          return true;
+        }
         if (savedCheckin.linked && savedCheckin.booking) {
           location.hash = "#/r/" + savedCheckin.booking.token;
           return true;
@@ -1278,7 +1471,9 @@
             email: draftCheckin.email,
             phone: draftCheckin.phone,
             phoneCc: draftCheckin.phoneCc,
-            companions: extraNos
+            companions: extraNos,
+            outDate: draftCheckin.outDate,
+            inDate: draftCheckin.inDate
           }));
           location.hash = "#/reserve/notes";
           return true;

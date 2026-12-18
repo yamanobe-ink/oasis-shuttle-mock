@@ -46,11 +46,27 @@
     placeAirport: "那覇空港",
     placeAkamine: "モノレール赤嶺駅",
     vehicles: "送迎車の利用台数",
-    vehiclesHint: "人数から台数を判定します。1〜9名は1台、10〜18名は2台です。2台は同じ時刻に空きが2台分あるときだけ確定します。",
+    vehiclesHint: "受付番号が1件のときは1〜8名で送迎車1台です。2件以上のときは1〜9名が1台、10〜18名が2台です。2台は同じ時刻に空きが2台分あるときだけ確定します。",
     carsJudged: "この人数の送迎車は{n}台です。同じ時刻に{n}台分の空きがあるときだけ確定します。",
     shuttleCar: "送迎車{n}",
     paxConsult: "19名以上は、この画面では確定できません。店舗へご相談ください。",
-    oneRentalNote: "レンタカー1台のご予約で送迎が10名以上のとき、1台へ確定する画面は未確定です。このモックは10〜18名を2台として仮判定し、9名を超えて1台には確定しません。",
+    paxSingle: "受付番号が1件の場合、9名以上の送迎はお申し込みいただけません。複数のレンタカーをご予約の場合は、同行する方の受付番号を追加してください。",
+    paxSingleHint: "レンタカーの受付番号が1件の場合、送迎をご利用いただける人数は最大8名です。",
+    paxSingleResize: "受付番号が1件になる場合、送迎をご利用いただける人数は最大8名です。人数をご確認ください。9名以上での送迎をご希望の場合は、店舗へお問い合わせください。",
+    flightKind: "フライトの種類",
+    flightKindRequired: "国内線か国際線を選択してください。",
+    flightDomestic: "国内線は、飛行機の到着予定時刻以降の送迎時刻を選んでください。",
+    flightIntl: "国際線は、飛行機の到着予定時刻から60分後以降の送迎時刻を選んでください。",
+    flightIntlNote: "入国審査やお荷物の受け取りに時間がかかる場合がございます。飛行機の到着予定時刻から90分程度の余裕をもって、送迎時間をお選びください。",
+    flightEmpty: "条件に合う送迎時刻がありません。店舗へご相談ください。",
+    docVersion: "文書バージョン",
+    docEffective: "適用日",
+    docNoPdf: "このモックには同意文書のPDFファイルがありません。上の文面と貸渡約款のリンクが、同意時点の内容です。",
+    flightCleared: "到着予定またはフライトの種類が変わったため、送迎時刻を選び直してください。",
+    waitUnavailable: "この時刻は選べません。別の時刻を選ぶか、店舗へご相談ください。",
+    domestic: "国内線",
+    international: "国際線",
+    oneRentalNote: "受付番号が1件の場合、送迎をご利用いただける人数は最大8名です。9名以上は、同行する方の受付番号を追加してください。",
     checkinEntry: "オンラインチェックイン・送迎予約はこちら",
     checkinTitle: "オンラインチェックイン",
     checkinFormYes: "レンタカーの予約確認メールに記載されている受付番号と、ご予約者さまの情報を入力してください。",
@@ -154,7 +170,7 @@
     notice8: "変更は、取り消したあとで再度予約してください。取り消すと元の枠は保持されず、同じ時刻を再び選べない場合があります。",
     noticeLate: "予約の時刻に遅れた場合、および飛行機が遅れた場合、原則としてお待ちできません。",
     noticeLateHow: "送迎予約票の紛失、遅延、当日の変更、道に迷ったときの連絡先は Sample@example.jp です。この画面からメールは送信しません。前日20:00以降の再予約や当日の変更は、このメールでご相談ください。",
-    noticeTaxi: "ご希望の送迎時間が満員などの理由により送迎対応ができなかった場合は、那覇空港と当店の間に限りタクシー代を補助いたします。対象区間は那覇空港と当店の直行のみ、上限は人数に関係なく1予約あたり1,500円です。貸出時は領収書をご提出ください。返却時の空港行きは店頭で1,500円をキャッシュバックします。途中下車は対象外です。タクシーはご自身で手配します。赤嶺駅は対象外です。確定した送迎に遅れた場合は自己負担です。",
+    noticeTaxi: "ご希望の送迎時間が満員などの理由により送迎対応ができなかった場合は、那覇空港と当店の間に限りタクシー代を補助いたします。対象区間は那覇空港と当店の直行のみです。補助は受付番号ごとに片道1,500円です。貸出と返却の両方が対象のときは、受付番号ごとに3,000円です。受付番号が2件で片道なら合計3,000円、往復なら合計6,000円です。人数では変わりません。貸出時は領収書をご提出ください。返却時の空港行きは、対象の受付番号ごとに1,500円を店頭でキャッシュバックします。途中下車は対象外です。タクシーはご自身で手配します。赤嶺駅は対象外です。確定した送迎に遅れた場合は自己負担です。",
     noticeTaxiLink: "タクシー利用の案内",
     notesTitle: "ご予約の前に",
     notesLead: "注意事項をご確認ください。同意いただくと、入力へ進みます。",
@@ -167,7 +183,7 @@
     agreedNote: "注意事項への同意を確認しています。",
     reviewNotes: "注意事項を見る",
     taxiGuideTitle: "タクシー利用の案内",
-    taxiGuideBody: "ご希望の送迎時間が満員などの理由により送迎対応ができなかった場合は、那覇空港と当店の間に限りタクシー代を補助いたします。\n・対象区間：那覇空港 ⇄ 当店（直行のみ）\n・補助金額：上限1,500円まで（人数に関係なく1予約あたりの上限）\n・貸出時：那覇空港から当店までのタクシー領収書をご提出ください。\n・返却時：当店から那覇空港までの場合は、店頭で1,500円キャッシュバックいたします。\n・途中でほかの場所への立ち寄りがないことが条件です。\n・タクシーはお客さまご自身で手配してください。\n・1,500円を超える差額はお客さま負担となります。\n赤嶺駅の発着は補助の対象外です。確定した送迎に遅れた場合も自己負担です。往復や複数明細にまたがる精算は、このモックでは自動計算しません。",
+    taxiGuideBody: "ご希望の送迎時間が満員などの理由により送迎対応ができなかった場合は、那覇空港と当店の間に限りタクシー代を補助いたします。\n・対象区間：那覇空港 ⇄ 当店（直行のみ）\n・補助金額：受付番号ごとに片道1,500円。貸出と返却の両方が対象なら受付番号ごとに3,000円。受付番号2件の片道は合計3,000円、往復は合計6,000円。人数では変わりません。\n・貸出時：那覇空港から当店までのタクシー領収書をご提出ください。\n・返却時：当店から那覇空港までの場合は、対象の受付番号ごとに1,500円を店頭でキャッシュバックします。\n・途中でほかの場所への立ち寄りがないことが条件です。\n・タクシーはお客さまご自身で手配してください。\n・片道1,500円を超える差額はお客さま負担となります。\n赤嶺駅の発着は補助の対象外です。確定した送迎に遅れた場合も自己負担です。このモックではタクシー補助の精算機能はありません。",
     guideBack: "注意事項へ戻る",
     mailLate: "予約の時刻に遅れた場合、および飛行機が遅れた場合、原則としてお待ちできません。確定した送迎に間に合わなかったタクシー代は自己負担です。紛失・遅延・当日変更・道に迷ったときの連絡先は Sample@example.jp です。",
     consent: "注意事項を確認し、同意します",
@@ -183,12 +199,51 @@
     returnVisitTime: "送迎車の出発時刻は{time}です。返却のお手続きがあるため、10分前の{arrive}までに店舗へお越しください。",
     returnShopShuttle: "■返却後に店舗からの送迎をご利用の場合",
     carLine: "送迎{n}",
-    waitStopped: "この時刻は受付を停止しているため、キャンセル待ちもできません。",
+    waitStopped: "この時刻は選べません。別の時刻を選ぶか、店舗へご相談ください。",
     waitNotNeeded: "空きがあるため、キャンセル待ちにはできません。通常の予約を確定してください。",
     waitAction: "キャンセル待ちで申し込む",
-    waitNote: "通常の送迎は空いていません。キャンセル待ちは送迎未確定です。空きができたときだけ、同じ希望日時で繰り上げます。",
+    waitNote: "この送迎はまだ確定していません。空きが出た場合に自動で繰り上げ、メールでお知らせします。",
     doneWaitTitle: "キャンセル待ちを受け付けました",
-    doneWaitLead: "送迎は未確定です。空きができた場合だけ、同じ希望日時で繰り上げます。",
+    doneWaitLead: "送迎はまだ確定していません。空きが出た場合に自動で繰り上げ、メールでお知らせします。",
+    doneWaitMixed: "キャンセル待ちにした方向は、まだ確定していません。予約済みの方向は成立しています。",
+    waitBoth: "貸出時・返却時のキャンセル待ちを受け付けました。どちらの送迎もまだ確定していません。空きが出た場合に自動で繰り上げ、メールでお知らせします。",
+    waitPickupFirm: "貸出時のキャンセル待ちを受け付けました。返却時の送迎予約は確定しています。空きが出た場合に自動で繰り上げ、メールでお知らせします。",
+    waitReturnFirm: "貸出時の送迎予約は確定しています。返却時はキャンセル待ちです。空きが出た場合に自動で繰り上げ、メールでお知らせします。",
+    waitPickupNone: "貸出時のキャンセル待ちを受け付けました。貸出時の送迎はまだ確定していません。返却時の送迎は不要です。空きが出た場合に自動で繰り上げ、メールでお知らせします。",
+    waitReturnNone: "返却時のキャンセル待ちを受け付けました。返却時の送迎はまだ確定していません。貸出時の送迎は不要です。空きが出た場合に自動で繰り上げ、メールでお知らせします。",
+    waitPickupLater: "貸出時のキャンセル待ちを受け付けました。貸出時の送迎はまだ確定していません。返却時はまだ予約していません。空きが出た場合に自動で繰り上げ、メールでお知らせします。",
+    waitReturnLater: "返却時のキャンセル待ちを受け付けました。返却時の送迎はまだ確定していません。貸出時はまだ予約していません。空きが出た場合に自動で繰り上げ、メールでお知らせします。",
+    waitPickupOnly: "貸出時のキャンセル待ちを受け付けました。貸出時の送迎はまだ確定していません。空きが出た場合に自動で繰り上げ、メールでお知らせします。",
+    waitReturnOnly: "返却時のキャンセル待ちを受け付けました。返却時の送迎はまだ確定していません。空きが出た場合に自動で繰り上げ、メールでお知らせします。",
+    previewTitleWait: "キャンセル待ちの申込内容の確認",
+    previewTitleMixed: "送迎予約・キャンセル待ちの申込内容の確認",
+    previewPickupNone: "貸出時の送迎は満枠のため、キャンセル待ちとしてお申し込みいただきます。この時点では送迎予約は確定していません。返却時の送迎は不要です。空きが出た場合は、自動で繰り上げてメールでお知らせします。",
+    previewReturnNone: "返却時の送迎は満枠のため、キャンセル待ちとしてお申し込みいただきます。この時点では送迎予約は確定していません。貸出時の送迎は不要です。空きが出た場合は、自動で繰り上げてメールでお知らせします。",
+    previewMixedPickup: "貸出時はキャンセル待ち、返却時は通常の送迎予約としてお申し込みいただきます。貸出時の送迎は、この申込では確定しません。空きが出た場合は、自動で繰り上げてメールでお知らせします。",
+    previewMixedReturn: "貸出時は通常の送迎予約、返却時はキャンセル待ちとしてお申し込みいただきます。返却時の送迎は、この申込では確定しません。空きが出た場合は、自動で繰り上げてメールでお知らせします。",
+    previewAddPickup: "貸出時は満枠のため、キャンセル待ちとしてお申し込みいただきます。この時点では貸出時の送迎は確定していません。返却時の送迎予約は、すでに確定しています。空きが出た場合は、自動で繰り上げてメールでお知らせします。",
+    previewAddReturn: "返却時は満枠のため、キャンセル待ちとしてお申し込みいただきます。この時点では返却時の送迎は確定していません。貸出時の送迎予約は、すでに確定しています。空きが出た場合は、自動で繰り上げてメールでお知らせします。",
+    previewBoth: "貸出時・返却時ともにキャンセル待ちとしてお申し込みいただきます。現時点では、どちらの送迎も確定していません。空きが出た場合は、自動で繰り上げてメールでお知らせします。",
+    previewPickupLater: "貸出時は満枠のため、キャンセル待ちとしてお申し込みいただきます。この時点では貸出時の送迎は確定していません。返却時は、今回は予約せず後日予約します。空きが出た場合は、自動で繰り上げてメールでお知らせします。",
+    previewReturnLater: "返却時は満枠のため、キャンセル待ちとしてお申し込みいただきます。この時点では返却時の送迎は確定していません。貸出時は、今回は予約せず後日予約します。空きが出た場合は、自動で繰り上げてメールでお知らせします。",
+    previewPickupOnly: "貸出時は満枠のため、キャンセル待ちとしてお申し込みいただきます。この時点では貸出時の送迎は確定していません。空きが出た場合は、自動で繰り上げてメールでお知らせします。",
+    previewReturnOnly: "返却時は満枠のため、キャンセル待ちとしてお申し込みいただきます。この時点では返却時の送迎は確定していません。空きが出た場合は、自動で繰り上げてメールでお知らせします。",
+    previewBtnWait: "この内容でキャンセル待ちを申し込む",
+    previewBtnMixed: "この内容で送迎予約・キャンセル待ちを申し込む",
+    previewBtnBoth: "往復のキャンセル待ちを申し込む",
+    doneNoneTitle: "送迎を利用しない内容を保存しました",
+    doneNoneLead: "送迎予約は完了していません。貸出時・返却時とも、送迎は不要です。",
+    doneLaterTitle: "内容を保存しました",
+    doneLaterLead: "送迎予約はまだ完了していません。予約していない方向は、後日お申し込みください。",
+    resizeConsent: "新しい代表者の同意がないため、代表者の交代と人数の変更は保存していません。以前の同意記録のままです。",
+    shuttleUseTitle: "送迎のご利用について",
+    shuttleUseLead: "オンラインチェックインで登録した情報を使用します。",
+    editRegistered: "登録情報を修正する",
+    docMissing: "同意時の文書を取得できません",
+    docMissingBody: "保存された文書と言語の組み合わせが見つかりません。別の版や別の言語で代用していません。",
+    openPdf: "PDFを開く",
+    dateInvalid: "存在する日付を入力してください。",
+    numberTaken: "この受付番号は、別の申込で使われています。",
     mapLink: "地図を開く",
     photoPending: "集合場所の画像は未支給です。場所は文章と地図リンクで確認してください。",
     people: "{n}名",
@@ -338,11 +393,27 @@
     placeAirport: "Naha Airport",
     placeAkamine: "Akamine Station",
     vehicles: "Number of shuttle vehicles",
-    vehiclesHint: "The number of vehicles follows the party size. 1–9 people use 1 vehicle. 10–18 use 2, and both must be free at the same time.",
+    vehiclesHint: "One reception number allows 1–8 people in 1 vehicle. Two or more numbers allow 1–9 in 1 vehicle and 10–18 in 2. Both vehicles must be free at the same time.",
     carsJudged: "This party uses {n} shuttle vehicle(s). Both must be free at the same time when 2 are needed.",
     shuttleCar: "Shuttle {n}",
     paxConsult: "Parties of 19 or more cannot be confirmed here. Please contact the shop.",
-    oneRentalNote: "How to confirm 10 or more shuttle passengers on a single rental car is not decided. This mock provisionally uses 2 vehicles for 10–18 people and does not confirm more than 9 people on 1 vehicle.",
+    paxSingle: "With one rental reception number, a shuttle for 9 or more people cannot be requested. If you have more than one rental, add the other reception numbers.",
+    paxSingleHint: "With one rental reception number, a shuttle is available for up to 8 people.",
+    paxSingleResize: "If only one reception number remains, the shuttle is limited to 8 people. Please check the number of people. For 9 or more, contact the shop.",
+    flightKind: "Flight type",
+    flightKindRequired: "Select domestic or international.",
+    flightDomestic: "For a domestic flight, choose a shuttle time at or after the scheduled arrival.",
+    flightIntl: "For an international flight, choose a shuttle time at least 60 minutes after the scheduled arrival.",
+    flightIntlNote: "Immigration and baggage claim can take time. Please allow about 90 minutes after the scheduled arrival when you choose a shuttle time.",
+    flightEmpty: "No shuttle time matches these conditions. Please contact the shop.",
+    docVersion: "Document version",
+    docEffective: "Effective date",
+    docNoPdf: "This mock does not include the consent PDF file. The text above and the rental-terms link are the content agreed at the time.",
+    flightCleared: "The arrival time or flight type changed, so please choose the shuttle time again.",
+    waitUnavailable: "This time cannot be selected. Choose another time, or contact the shop.",
+    domestic: "Domestic",
+    international: "International",
+    oneRentalNote: "With one reception number, a shuttle is available for up to 8 people. For 9 or more, add the other reception numbers.",
     checkinEntry: "Online check-in and shuttle booking",
     checkinTitle: "Online check-in",
     checkinFormYes: "Enter the reservation number from your rental confirmation email, and the guest’s details.",
@@ -446,7 +517,7 @@
     notice8: "To change a booking, cancel it and book again. The original time is not held and may no longer be available.",
     noticeLate: "If you are late, or if your flight is delayed, we generally cannot wait.",
     noticeLateHow: "For a lost voucher, a delay, a same-day change, or if you get lost, write to Sample@example.jp. This screen does not send mail. After 20:00 the day before, ask by email about a new booking or a same-day change.",
-    noticeTaxi: "If we cannot provide the shuttle because the time is full, we may subsidize a taxi only for a direct ride between Naha Airport and the shop, up to 1,500 yen per booking regardless of party size. Bring the receipt on the way to the shop. On the way to the airport, the shop refunds 1,500 yen. No stops. You arrange the taxi. Akamine is not covered. A missed confirmed shuttle is at your own cost.",
+    noticeTaxi: "If we cannot provide the shuttle because the time is full, we may subsidize a taxi only for a direct ride between Naha Airport and the shop. The subsidy is 1,500 yen per reception number for one direction, or 3,000 yen per reception number when both directions qualify. Two numbers one way total 3,000 yen; two numbers both ways total 6,000 yen. Party size does not change the amount. Bring the receipt on the way to the shop. On the way to the airport, the shop refunds 1,500 yen for each covered reception number. No stops. You arrange the taxi. Akamine is not covered. A missed confirmed shuttle is at your own cost.",
     noticeTaxiLink: "Taxi information",
     notesTitle: "Before you book",
     shuttleFromHere: "From here, this is the shuttle booking",
@@ -459,7 +530,7 @@
     agreedNote: "Your agreement to the notes is on record.",
     reviewNotes: "Read the notes",
     taxiGuideTitle: "Taxi information",
-    taxiGuideBody: "If the requested shuttle time is full, a taxi subsidy applies only for a direct ride between Naha Airport and the shop.\n- Route: Naha Airport and the shop, direct only\n- Cap: 1,500 yen per booking, regardless of party size\n- To the shop: submit the taxi receipt\n- To the airport: 1,500 yen cashback at the shop\n- No stops on the way\n- You arrange the taxi yourself\n- Any amount over 1,500 yen is yours\nAkamine is not covered. Missing a confirmed shuttle is at your own cost. This mock does not settle a round trip automatically.",
+    taxiGuideBody: "If the requested shuttle time is full, a taxi subsidy applies only for a direct ride between Naha Airport and the shop.\n- Route: Naha Airport and the shop, direct only\n- Amount: 1,500 yen per reception number for one direction. 3,000 yen per reception number when both directions qualify. Two numbers, one direction: 3,000 yen total. Two numbers, both directions: 6,000 yen total. Party size does not change it.\n- To the shop: submit the taxi receipt\n- To the airport: 1,500 yen cashback at the shop for each covered reception number\n- No stops on the way\n- You arrange the taxi yourself\n- Any amount over 1,500 yen for that direction is yours\nAkamine is not covered. Missing a confirmed shuttle is at your own cost. This mock does not settle the subsidy.",
     guideBack: "Back to the notes",
     mailLate: "If you are late, or if your flight is delayed, we generally cannot wait. A taxi taken because you missed a confirmed shuttle is at your own cost. For a lost voucher, delay, same-day change, or if you get lost, write to Sample@example.jp.",
     consent: "I have read and agree to these notes",
@@ -476,9 +547,48 @@
     returnShopShuttle: "If you use the shuttle from the shop after returning the car",
     carLine: "Vehicle {n}",
     waitAction: "Join the waitlist",
-    waitNote: "The regular shuttle is full. A waitlist request is not confirmed. It moves up only for the same requested time.",
+    waitNote: "This shuttle is not confirmed yet. If a seat opens, it moves up automatically and we email you.",
+    doneWaitMixed: "The waitlisted direction is not confirmed yet. A booked direction is already confirmed.",
+    waitBoth: "Both the pickup and the return are waitlisted. Neither shuttle is confirmed yet. If a seat opens, it moves up automatically and we email you.",
+    waitPickupFirm: "The pickup is waitlisted and is not confirmed yet. The return shuttle is confirmed. If a seat opens, it moves up automatically and we email you.",
+    waitReturnFirm: "The pickup shuttle is confirmed. The return is waitlisted and is not confirmed yet. If a seat opens, it moves up automatically and we email you.",
+    waitPickupNone: "The pickup waitlist was accepted. The pickup shuttle is not confirmed yet. No return shuttle is requested. If a seat opens, it moves up automatically and we email you.",
+    waitReturnNone: "The return waitlist was accepted. The return shuttle is not confirmed yet. No pickup shuttle is requested. If a seat opens, it moves up automatically and we email you.",
+    waitPickupLater: "The pickup waitlist was accepted. The pickup shuttle is not confirmed yet. The return is not booked yet. If a seat opens, it moves up automatically and we email you.",
+    waitReturnLater: "The return waitlist was accepted. The return shuttle is not confirmed yet. The pickup is not booked yet. If a seat opens, it moves up automatically and we email you.",
+    waitPickupOnly: "The pickup waitlist was accepted. The pickup shuttle is not confirmed yet. If a seat opens, it moves up automatically and we email you.",
+    waitReturnOnly: "The return waitlist was accepted. The return shuttle is not confirmed yet. If a seat opens, it moves up automatically and we email you.",
+    previewTitleWait: "Review the waitlist request",
+    previewTitleMixed: "Review the shuttle booking and waitlist request",
+    previewPickupNone: "The pickup time is full, so you are about to request the waitlist. The shuttle is not confirmed at this point. No return shuttle is requested. If a seat opens, it moves up automatically and we email you.",
+    previewReturnNone: "The return time is full, so you are about to request the waitlist. The shuttle is not confirmed at this point. No pickup shuttle is requested. If a seat opens, it moves up automatically and we email you.",
+    previewMixedPickup: "You are about to request the pickup waitlist and a regular return shuttle. The pickup is not confirmed by this request. If a seat opens, it moves up automatically and we email you.",
+    previewMixedReturn: "You are about to request a regular pickup shuttle and the return waitlist. The return is not confirmed by this request. If a seat opens, it moves up automatically and we email you.",
+    previewAddPickup: "The pickup time is full, so you are about to request the waitlist. The pickup is not confirmed at this point. The return shuttle is already confirmed. If a seat opens, it moves up automatically and we email you.",
+    previewAddReturn: "The return time is full, so you are about to request the waitlist. The return is not confirmed at this point. The pickup shuttle is already confirmed. If a seat opens, it moves up automatically and we email you.",
+    previewBoth: "You are about to request the waitlist for both the pickup and the return. Neither shuttle is confirmed at this point. If a seat opens, it moves up automatically and we email you.",
+    previewPickupLater: "The pickup time is full, so you are about to request the waitlist. The pickup is not confirmed at this point. The return will be booked later, not in this request. If a seat opens, it moves up automatically and we email you.",
+    previewReturnLater: "The return time is full, so you are about to request the waitlist. The return is not confirmed at this point. The pickup will be booked later, not in this request. If a seat opens, it moves up automatically and we email you.",
+    previewPickupOnly: "The pickup time is full, so you are about to request the waitlist. The pickup is not confirmed at this point. If a seat opens, it moves up automatically and we email you.",
+    previewReturnOnly: "The return time is full, so you are about to request the waitlist. The return is not confirmed at this point. If a seat opens, it moves up automatically and we email you.",
+    previewBtnWait: "Request the waitlist with these details",
+    previewBtnMixed: "Request the shuttle and the waitlist",
+    previewBtnBoth: "Request the waitlist for both directions",
+    doneNoneTitle: "Saved without a shuttle",
+    doneNoneLead: "A shuttle booking is not complete. No pickup or return shuttle was requested.",
+    doneLaterTitle: "The details were saved",
+    doneLaterLead: "The shuttle booking is not complete yet. Book the remaining direction later.",
+    resizeConsent: "The change was not saved because the new representative has not agreed. The previous consent record remains.",
+    shuttleUseTitle: "About your shuttle",
+    shuttleUseLead: "We will use the details from your online check-in.",
+    editRegistered: "Edit the registered details",
+    docMissing: "The agreed document cannot be retrieved",
+    docMissingBody: "The saved document and language were not found. Another version or language is not shown in its place.",
+    openPdf: "Open the PDF",
+    dateInvalid: "Enter a real date.",
+    numberTaken: "This reception number is already used by another application.",
     doneWaitTitle: "You are on the waitlist",
-    doneWaitLead: "The shuttle is not confirmed. It moves up only if the same time opens.",
+    doneWaitLead: "The shuttle is not confirmed yet. If a seat opens, it moves up automatically and we email you.",
     mapLink: "Open the map",
     photoPending: "The meeting-point photo is not available yet. Use the text and the map link.",
     people: "{n} people",
@@ -628,11 +738,27 @@
     placeAirport: "那霸機場",
     placeAkamine: "單軌赤嶺站",
     vehicles: "接送車使用台數",
-    vehiclesHint: "台數依人數判定。1–9人為1台，10–18人為2台。2台必須在同一時間都有空位才會確定。",
+    vehiclesHint: "受理編號1件時為1至8人、1台。2件以上時，1至9人為1台，10至18人為2台。2台必須在同一時間都有空位才會確定。",
     carsJudged: "這個人數使用{n}台接送車。需要2台時，必須同一時間都有空位。",
     shuttleCar: "接送車{n}",
     paxConsult: "19人以上無法在此畫面確定，請聯絡門市。",
-    oneRentalNote: "一台租車而接送10人以上時如何確定，尚未決定。此試用畫面將10至18人暫定為2台，不會把超過9人確定在1台。",
+    paxSingle: "受理編號只有1件時，無法申請9人以上的接送。若有多筆租車，請追加同行者的受理編號。",
+    paxSingleHint: "受理編號只有1件時，接送最多8人。",
+    paxSingleResize: "受理編號變成1件時，接送最多8人。請確認人數。若需9人以上，請聯絡門市。",
+    flightKind: "航班種類",
+    flightKindRequired: "請選擇國內線或國際線。",
+    flightDomestic: "國內線請選擇飛機預定抵達時刻以後的接送時間。",
+    flightIntl: "國際線請選擇飛機預定抵達時刻60分鐘以後的接送時間。",
+    flightIntlNote: "入境審查與領取行李可能需要時間。請以飛機預定抵達時刻後約90分鐘的餘裕選擇接送時間。",
+    flightEmpty: "沒有符合條件的接送時間。請聯絡門市。",
+    docVersion: "文件版本",
+    docEffective: "適用日",
+    docNoPdf: "此示意沒有同意文件的 PDF。上方內文與租賃條款連結，就是當時同意的內容。",
+    flightCleared: "抵達時間或航班種類已變更，請重新選擇接送時間。",
+    waitUnavailable: "無法選擇這個時間。請改選其他時間，或聯絡門市。",
+    domestic: "國內線",
+    international: "國際線",
+    oneRentalNote: "受理編號只有1件時，接送最多8人。9人以上請追加同行者的受理編號。",
     checkinEntry: "線上報到・接送預約由此進入",
     checkinTitle: "線上報到",
     checkinFormYes: "請輸入租車預約確認郵件中的受理編號，以及預約人的資料。",
@@ -736,7 +862,7 @@
     notice8: "若要變更，請先取消再重新預約。原時段不會保留，可能無法再選到同一個時刻。",
     noticeLate: "若錯過預約時刻，或飛機延誤，原則上無法等候。",
     noticeLateHow: "遺失、延遲、當天變更、迷路時請寄至 Sample@example.jp。此畫面不會寄信。前日20:00之後的重新預約或當天變更，請用這封信洽詢。",
-    noticeTaxi: "希望的接送時間已滿而無法接送時，僅補助那霸機場與本店的直達計程車，每筆預約上限1,500日圓，與人數無關。赤嶺站不在範圍內。已確定的接送若遲到，費用自理。",
+    noticeTaxi: "希望的接送時間已滿而無法接送時，僅補助那霸機場與本店的直達計程車。每個受理號碼單程1,500日圓；取車與還車都符合時，每個受理號碼3,000日圓。兩個受理號碼單程合計3,000日圓，往返合計6,000日圓。與人數無關。赤嶺站不在範圍內。已確定的接送若遲到，費用自理。",
     noticeTaxiLink: "計程車利用說明",
     notesTitle: "預約之前",
     notesLead: "請先確認注意事項。同意後即可前往填寫。",
@@ -749,7 +875,7 @@
     agreedNote: "已確認您同意注意事項。",
     reviewNotes: "查看注意事項",
     taxiGuideTitle: "計程車利用說明",
-    taxiGuideBody: "若希望的接送時間已滿而無法接送，僅補助那霸機場與本店之間的直達計程車。\n・區間：那霸機場 ⇄ 本店（僅限直達）\n・上限：每筆預約1,500日圓，與人數無關\n・取車：請提出那霸機場到本店的收據\n・還車前往機場：於店頭退還1,500日圓\n・中途不得停留\n・計程車請自行安排\n・超過1,500日圓的部分由客人負擔\n赤嶺站不在補助範圍。已確定的接送若遲到，費用自理。此試用畫面不自動計算往返結算。",
+    taxiGuideBody: "若希望的接送時間已滿而無法接送，僅補助那霸機場與本店之間的直達計程車。\n・區間：那霸機場 ⇄ 本店（僅限直達）\n・金額：每個受理號碼單程1,500日圓。取車與還車都符合時，每個受理號碼3,000日圓。兩個受理號碼單程合計3,000日圓，往返合計6,000日圓。與人數無關。\n・取車：請提出那霸機場到本店的收據\n・還車前往機場：符合的每個受理號碼於店頭退還1,500日圓\n・中途不得停留\n・計程車請自行安排\n・該方向超過1,500日圓的部分由客人負擔\n赤嶺站不在補助範圍。已確定的接送若遲到，費用自理。此試用畫面沒有計程車補助的結算功能。",
     guideBack: "返回注意事項",
     mailLate: "若錯過預約時刻或飛機延誤，原則上無法等候。已確定的接送若遲到，計程車費用自理。遺失、延遲、當天變更、迷路時請寄至 Sample@example.jp。",
     consent: "我已確認並同意注意事項",
@@ -766,9 +892,48 @@
     returnShopShuttle: "■還車後使用門市出發的接送時",
     carLine: "第{n}台",
     waitAction: "以候補申請",
-    waitNote: "一般接送已滿。候補不是確定。只有同一個希望時間空出時才會遞補。",
+    waitNote: "此接送尚未確定。若有空位會自動遞補，並以電子郵件通知。",
+    doneWaitMixed: "候補的方向尚未確定。已預約的方向已經成立。",
+    waitBoth: "取車與還車都已受理候補。兩段接送都尚未確定。若有空位會自動遞補，並以電子郵件通知。",
+    waitPickupFirm: "已受理取車的候補。取車接送尚未確定。還車接送已確定。若有空位會自動遞補，並以電子郵件通知。",
+    waitReturnFirm: "取車接送已確定。還車為候補，尚未確定。若有空位會自動遞補，並以電子郵件通知。",
+    waitPickupNone: "已受理取車的候補。取車接送尚未確定。還車不需要接送。若有空位會自動遞補，並以電子郵件通知。",
+    waitReturnNone: "已受理還車的候補。還車接送尚未確定。取車不需要接送。若有空位會自動遞補，並以電子郵件通知。",
+    waitPickupLater: "已受理取車的候補。取車接送尚未確定。還車尚未預約。若有空位會自動遞補，並以電子郵件通知。",
+    waitReturnLater: "已受理還車的候補。還車接送尚未確定。取車尚未預約。若有空位會自動遞補，並以電子郵件通知。",
+    waitPickupOnly: "已受理取車的候補。取車接送尚未確定。若有空位會自動遞補，並以電子郵件通知。",
+    waitReturnOnly: "已受理還車的候補。還車接送尚未確定。若有空位會自動遞補，並以電子郵件通知。",
+    previewTitleWait: "確認候補申請內容",
+    previewTitleMixed: "確認接送預約與候補申請",
+    previewPickupNone: "取車時段已滿，將以候補申請。此時接送尚未確定。還車不需要接送。若有空位會自動遞補，並以電子郵件通知。",
+    previewReturnNone: "還車時段已滿，將以候補申請。此時接送尚未確定。取車不需要接送。若有空位會自動遞補，並以電子郵件通知。",
+    previewMixedPickup: "取車將以候補申請，還車將以一般接送申請。此次申請不會確定取車接送。若有空位會自動遞補，並以電子郵件通知。",
+    previewMixedReturn: "取車將以一般接送申請，還車將以候補申請。此次申請不會確定還車接送。若有空位會自動遞補，並以電子郵件通知。",
+    previewAddPickup: "取車時段已滿，將以候補申請。此時取車接送尚未確定。還車接送已經確定。若有空位會自動遞補，並以電子郵件通知。",
+    previewAddReturn: "還車時段已滿，將以候補申請。此時還車接送尚未確定。取車接送已經確定。若有空位會自動遞補，並以電子郵件通知。",
+    previewBoth: "取車與還車都將以候補申請。目前兩段接送都尚未確定。若有空位會自動遞補，並以電子郵件通知。",
+    previewPickupLater: "取車時段已滿，將以候補申請。此時取車接送尚未確定。還車不在這次申請，稍後再預約。若有空位會自動遞補，並以電子郵件通知。",
+    previewReturnLater: "還車時段已滿，將以候補申請。此時還車接送尚未確定。取車不在這次申請，稍後再預約。若有空位會自動遞補，並以電子郵件通知。",
+    previewPickupOnly: "取車時段已滿，將以候補申請。此時取車接送尚未確定。若有空位會自動遞補，並以電子郵件通知。",
+    previewReturnOnly: "還車時段已滿，將以候補申請。此時還車接送尚未確定。若有空位會自動遞補，並以電子郵件通知。",
+    previewBtnWait: "以此內容申請候補",
+    previewBtnMixed: "申請接送預約與候補",
+    previewBtnBoth: "申請往返候補",
+    doneNoneTitle: "已保存不使用接送的內容",
+    doneNoneLead: "接送預約尚未完成。取車與還車都不需要接送。",
+    doneLaterTitle: "已保存內容",
+    doneLaterLead: "接送預約尚未完成。尚未預約的方向請稍後再申請。",
+    resizeConsent: "尚未取得新代表人的同意，因此沒有儲存變更。先前的同意記錄仍保留。",
+    shuttleUseTitle: "關於接送",
+    shuttleUseLead: "將使用線上報到時登記的資料。",
+    editRegistered: "修改已登記的資料",
+    docMissing: "無法取得同意當時的文件",
+    docMissingBody: "找不到已保存的文件與語言。不會改以其他版本或其他語言顯示。",
+    openPdf: "開啟PDF",
+    dateInvalid: "請輸入存在的日期。",
+    numberTaken: "此受理號碼已被其他申請使用。",
     doneWaitTitle: "已受理候補",
-    doneWaitLead: "接送尚未確定。只有同一個希望時間空出時才會遞補。",
+    doneWaitLead: "此接送尚未確定。若有空位會自動遞補，並以電子郵件通知。",
     mapLink: "開啟地圖",
     photoPending: "集合地點的圖片尚未提供。請用文字和地圖連結確認。",
     people: "{n}人",
@@ -918,11 +1083,27 @@
     placeAirport: "나하공항",
     placeAkamine: "모노레일 아카미네역",
     vehicles: "송영차 이용 대수",
-    vehiclesHint: "대수는 인원으로 정합니다. 1–9명은 1대, 10–18명은 2대입니다. 2대는 같은 시각에 둘 다 비어야 확정됩니다.",
+    vehiclesHint: "접수번호 1건은 1–8명, 1대입니다. 2건 이상은 1–9명이 1대, 10–18명이 2대입니다. 2대는 같은 시각에 둘 다 비어야 확정됩니다.",
     carsJudged: "이 인원은 송영차 {n}대입니다. 2대가 필요하면 같은 시각에 둘 다 비어야 합니다.",
     shuttleCar: "송영차{n}",
     paxConsult: "19명 이상은 이 화면에서 확정할 수 없습니다. 매장에 문의해 주세요.",
-    oneRentalNote: "렌터카 1대에 송영 10명 이상을 어떻게 확정할지는 정해지지 않았습니다. 이 화면은 10–18명을 2대로 임시 판정하며, 9명을 넘는 인원을 1대에 확정하지 않습니다.",
+    paxSingle: "접수번호가 1건이면 9명 이상의 송영은 신청할 수 없습니다. 렌터카가 여러 대이면 동행 접수번호를 추가해 주세요.",
+    paxSingleHint: "접수번호가 1건이면 송영은 최대 8명까지입니다.",
+    paxSingleResize: "접수번호가 1건이 되면 송영은 최대 8명입니다. 인원을 확인해 주세요. 9명 이상을 원하시면 매장에 문의해 주세요.",
+    flightKind: "항공편 종류",
+    flightKindRequired: "국내선 또는 국제선을 선택해 주세요.",
+    flightDomestic: "국내선은 비행기 도착 예정 시각 이후의 송영 시각을 선택해 주세요.",
+    flightIntl: "국제선은 비행기 도착 예정 시각에서 60분 이후의 송영 시각을 선택해 주세요.",
+    flightIntlNote: "입국 심사와 수하물 수령에 시간이 걸릴 수 있습니다. 비행기 도착 예정 시각에서 약 90분의 여유를 두고 송영 시각을 선택해 주세요.",
+    flightEmpty: "조건에 맞는 송영 시각이 없습니다. 매장에 문의해 주세요.",
+    docVersion: "문서 버전",
+    docEffective: "적용일",
+    docNoPdf: "이 목업에는 동의 문서 PDF가 없습니다. 위 문안과 대여약관 링크가 동의 당시의 내용입니다.",
+    flightCleared: "도착 예정 또는 항공편 종류가 바뀌어 송영 시각을 다시 선택해 주세요.",
+    waitUnavailable: "이 시각은 선택할 수 없습니다. 다른 시각을 선택하거나 매장에 문의해 주세요.",
+    domestic: "국내선",
+    international: "국제선",
+    oneRentalNote: "접수번호가 1건이면 송영은 최대 8명입니다. 9명 이상은 동행 접수번호를 추가해 주세요.",
     checkinEntry: "온라인 체크인・송영 예약",
     checkinTitle: "온라인 체크인",
     checkinFormYes: "렌터카 예약 확인 메일에 적힌 접수번호와 예약자 정보를 입력해 주세요.",
@@ -1026,7 +1207,7 @@
     notice8: "변경은 취소한 뒤 다시 예약하세요. 취소하면 원래 시간은 유지되지 않으며, 같은 시각을 다시 선택하지 못할 수 있습니다.",
     noticeLate: "예약 시각에 늦거나 비행기가 지연된 경우, 원칙적으로 기다리지 않습니다.",
     noticeLateHow: "분실, 지연, 당일 변경, 길을 잃은 경우는 Sample@example.jp 로 연락해 주세요. 이 화면은 메일을 보내지 않습니다. 전날 20:00 이후의 재예약이나 당일 변경은 메일로 문의해 주세요.",
-    noticeTaxi: "원하시는 송영 시간이 만석이면 나하공항과 매장 사이 직행 택시에 한해, 예약 1건당 최대 1,500엔을 보조합니다. 인원과 무관합니다. 아카미네역은 대상이 아니고, 확정된 송영에 늦은 경우는 본인 부담입니다.",
+    noticeTaxi: "원하시는 송영 시간이 만석이면 나하공항과 매장 사이 직행 택시에 한해 보조합니다. 접수번호마다 편도 1,500엔, 대여와 반납이 모두 대상이면 접수번호마다 3,000엔입니다. 접수번호 2건의 편도는 합계 3,000엔, 왕복은 합계 6,000엔입니다. 인원과 무관합니다. 아카미네역은 대상이 아니고, 확정된 송영에 늦은 경우는 본인 부담입니다.",
     noticeTaxiLink: "택시 이용 안내",
     notesTitle: "예약 전에",
     notesLead: "유의사항을 확인해 주세요. 동의하시면 입력으로 이동합니다.",
@@ -1039,7 +1220,7 @@
     agreedNote: "유의사항 동의를 확인했습니다.",
     reviewNotes: "유의사항 보기",
     taxiGuideTitle: "택시 이용 안내",
-    taxiGuideBody: "원하시는 송영 시간이 만석이면, 나하공항과 매장 사이의 직행 택시에 한해 보조합니다.\n- 구간: 나하공항 ⇄ 매장(직행만)\n- 한도: 예약 1건당 1,500엔, 인원과 무관\n- 대여: 나하공항에서 매장까지의 영수증을 제출\n- 반납 후 공항행: 매장에서 1,500엔 캐시백\n- 중간 정차 없음\n- 택시는 직접 이용\n- 1,500엔을 넘는 금액은 본인 부담\n아카미네역은 대상이 아닙니다. 확정된 송영에 늦은 경우도 본인 부담입니다. 이 화면은 왕복 정산을 자동 계산하지 않습니다.",
+    taxiGuideBody: "원하시는 송영 시간이 만석이면, 나하공항과 매장 사이의 직행 택시에 한해 보조합니다.\n- 구간: 나하공항 ⇄ 매장(직행만)\n- 금액: 접수번호마다 편도 1,500엔. 대여와 반납이 모두 대상이면 접수번호마다 3,000엔. 접수번호 2건의 편도는 합계 3,000엔, 왕복은 합계 6,000엔. 인원과 무관\n- 대여: 나하공항에서 매장까지의 영수증을 제출\n- 반납 후 공항행: 대상 접수번호마다 매장에서 1,500엔 캐시백\n- 중간 정차 없음\n- 택시는 직접 이용\n- 해당 방향에서 1,500엔을 넘는 금액은 본인 부담\n아카미네역은 대상이 아닙니다. 확정된 송영에 늦은 경우도 본인 부담입니다. 이 화면에는 택시 보조 정산 기능이 없습니다.",
     guideBack: "유의사항으로 돌아가기",
     mailLate: "예약 시각에 늦거나 비행기가 지연되면 원칙적으로 기다리지 않습니다. 확정된 송영에 늦어서 이용한 택시는 본인 부담입니다. 분실, 지연, 당일 변경, 길을 잃은 경우는 Sample@example.jp 로 연락해 주세요.",
     consent: "유의사항을 확인했으며 동의합니다",
@@ -1056,9 +1237,48 @@
     returnShopShuttle: "■반납 후 매장에서 송영을 이용하는 경우",
     carLine: "송영 {n}",
     waitAction: "대기 신청",
-    waitNote: "일반 송영은 만석입니다. 대기는 미확정이며, 같은 희망 시각이 빌 때만 올라갑니다.",
+    waitNote: "이 송영은 아직 확정되지 않았습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    doneWaitMixed: "대기한 방향은 아직 확정되지 않았습니다. 예약이 완료된 방향은 성립되어 있습니다.",
+    waitBoth: "대여와 반납 모두 대기를 접수했습니다. 어느 쪽 송영도 아직 확정되지 않았습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    waitPickupFirm: "대여 송영의 대기를 접수했습니다. 대여 송영은 아직 확정되지 않았습니다. 반납 송영은 확정되어 있습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    waitReturnFirm: "대여 송영은 확정되어 있습니다. 반납은 대기이며 아직 확정되지 않았습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    waitPickupNone: "대여 송영의 대기를 접수했습니다. 대여 송영은 아직 확정되지 않았습니다. 반납 송영은 필요하지 않습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    waitReturnNone: "반납 송영의 대기를 접수했습니다. 반납 송영은 아직 확정되지 않았습니다. 대여 송영은 필요하지 않습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    waitPickupLater: "대여 송영의 대기를 접수했습니다. 대여 송영은 아직 확정되지 않았습니다. 반납은 아직 예약하지 않았습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    waitReturnLater: "반납 송영의 대기를 접수했습니다. 반납 송영은 아직 확정되지 않았습니다. 대여는 아직 예약하지 않았습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    waitPickupOnly: "대여 송영의 대기를 접수했습니다. 대여 송영은 아직 확정되지 않았습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    waitReturnOnly: "반납 송영의 대기를 접수했습니다. 반납 송영은 아직 확정되지 않았습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    previewTitleWait: "대기 신청 내용 확인",
+    previewTitleMixed: "송영 예약과 대기 신청 내용 확인",
+    previewPickupNone: "대여 시간이 만석이어서 대기로 신청합니다. 이 시점에서는 송영이 확정되지 않습니다. 반납 송영은 필요하지 않습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    previewReturnNone: "반납 시간이 만석이어서 대기로 신청합니다. 이 시점에서는 송영이 확정되지 않습니다. 대여 송영은 필요하지 않습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    previewMixedPickup: "대여는 대기로, 반납은 일반 송영 예약으로 신청합니다. 이 신청으로 대여 송영은 확정되지 않습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    previewMixedReturn: "대여는 일반 송영 예약으로, 반납은 대기로 신청합니다. 이 신청으로 반납 송영은 확정되지 않습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    previewAddPickup: "대여 시간이 만석이어서 대기로 신청합니다. 이 시점에서는 대여 송영이 확정되지 않습니다. 반납 송영 예약은 이미 확정되어 있습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    previewAddReturn: "반납 시간이 만석이어서 대기로 신청합니다. 이 시점에서는 반납 송영이 확정되지 않습니다. 대여 송영 예약은 이미 확정되어 있습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    previewBoth: "대여와 반납 모두 대기로 신청합니다. 현재는 어느 쪽 송영도 확정되지 않습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    previewPickupLater: "대여 시간이 만석이어서 대기로 신청합니다. 이 시점에서는 대여 송영이 확정되지 않습니다. 반납은 이번 신청에 포함하지 않고 나중에 예약합니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    previewReturnLater: "반납 시간이 만석이어서 대기로 신청합니다. 이 시점에서는 반납 송영이 확정되지 않습니다. 대여는 이번 신청에 포함하지 않고 나중에 예약합니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    previewPickupOnly: "대여 시간이 만석이어서 대기로 신청합니다. 이 시점에서는 대여 송영이 확정되지 않습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    previewReturnOnly: "반납 시간이 만석이어서 대기로 신청합니다. 이 시점에서는 반납 송영이 확정되지 않습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
+    previewBtnWait: "이 내용으로 대기를 신청",
+    previewBtnMixed: "송영 예약과 대기를 신청",
+    previewBtnBoth: "왕복 대기를 신청",
+    doneNoneTitle: "송영을 이용하지 않는 내용을 저장했습니다",
+    doneNoneLead: "송영 예약은 완료되지 않았습니다. 대여와 반납 모두 송영이 필요하지 않습니다.",
+    doneLaterTitle: "내용을 저장했습니다",
+    doneLaterLead: "송영 예약은 아직 완료되지 않았습니다. 예약하지 않은 방향은 나중에 신청해 주세요.",
+    resizeConsent: "새 대표자의 동의가 없어 변경을 저장하지 않았습니다. 이전 동의 기록은 그대로입니다.",
+    shuttleUseTitle: "송영 이용",
+    shuttleUseLead: "온라인 체크인에서 등록한 정보를 사용합니다.",
+    editRegistered: "등록 정보 수정",
+    docMissing: "동의 당시의 문서를 가져올 수 없습니다",
+    docMissingBody: "저장된 문서와 언어를 찾지 못했습니다. 다른 버전이나 다른 언어로 대신 표시하지 않습니다.",
+    openPdf: "PDF 열기",
+    dateInvalid: "존재하는 날짜를 입력하세요.",
+    numberTaken: "이 접수번호는 다른 신청에서 사용 중입니다.",
     doneWaitTitle: "대기를 접수했습니다",
-    doneWaitLead: "송영은 미확정입니다. 같은 희망 시각이 빌 때만 올라갑니다.",
+    doneWaitLead: "이 송영은 아직 확정되지 않았습니다. 빈자리가 생기면 자동으로 올리고 이메일로 안내합니다.",
     mapLink: "지도 열기",
     photoPending: "집합 장소 사진은 아직 없습니다. 글과 지도 링크로 확인해 주세요.",
     people: "{n}명",
@@ -1343,13 +1563,7 @@
         : lang === "ko"
           ? side + " 송영을 다시 예약했습니다. 이전 시각과는 다릅니다."
           : side + "の送迎をあらためて予約しました。以前の時刻とは別の予約です。";
-    if (opts.kind === "wait") return lang === "en"
-      ? "This request is on the waitlist. The shuttle is not confirmed."
-      : lang === "zh-Hant"
-        ? "此申請為候補。接送尚未確定。"
-        : lang === "ko"
-          ? "대기 신청입니다. 송영은 확정되지 않았습니다."
-          : "キャンセル待ちとして受け付けました。送迎は未確定です。";
+    if (opts.kind === "wait") return waitOutcome(lang, booking.legs.pickup.status, booking.legs.return.status);
     if (opts.kind === "promote") return lang === "en"
       ? "A seat opened, so this waitlist request is now a confirmed shuttle for the same time."
       : lang === "zh-Hant"
@@ -1449,6 +1663,94 @@
     return { subject: subjectFor(lang, opts), body: lines.join("\n") };
   }
 
+  function waitOutcome(lang, pickupStatus, returnStatus) {
+    function waiting(status) { return status === "waiting" || status === "taxi_wait"; }
+    function firm(status) { return status === "booked" || status === "alphard"; }
+    var key = "doneWaitLead";
+    if (waiting(pickupStatus) && waiting(returnStatus)) key = "waitBoth";
+    else if (waiting(pickupStatus) && firm(returnStatus)) key = "waitPickupFirm";
+    else if (firm(pickupStatus) && waiting(returnStatus)) key = "waitReturnFirm";
+    else if (waiting(pickupStatus) && returnStatus === "not_needed") key = "waitPickupNone";
+    else if (pickupStatus === "not_needed" && waiting(returnStatus)) key = "waitReturnNone";
+    else if (waiting(pickupStatus) && returnStatus === "later") key = "waitPickupLater";
+    else if (pickupStatus === "later" && waiting(returnStatus)) key = "waitReturnLater";
+    else if (waiting(pickupStatus)) key = "waitPickupOnly";
+    else if (waiting(returnStatus)) key = "waitReturnOnly";
+    return t(lang, key);
+  }
+
+  function waitPreview(lang, pickupStatus, returnStatus, mode) {
+    function waiting(status) { return status === "waiting" || status === "taxi_wait"; }
+    function firm(status) { return status === "booked" || status === "alphard"; }
+    var pickWait = waiting(pickupStatus);
+    var backWait = waiting(returnStatus);
+    var leadKey = "previewPickupOnly";
+    var buttonKey = "previewBtnWait";
+    var titleKey = "previewTitleWait";
+    if (pickWait && backWait) {
+      leadKey = "previewBoth";
+      buttonKey = "previewBtnBoth";
+    } else if (pickWait && firm(returnStatus)) {
+      leadKey = mode === "add" ? "previewAddPickup" : "previewMixedPickup";
+      buttonKey = mode === "add" ? "previewBtnWait" : "previewBtnMixed";
+      titleKey = "previewTitleMixed";
+    } else if (backWait && firm(pickupStatus)) {
+      leadKey = mode === "add" ? "previewAddReturn" : "previewMixedReturn";
+      buttonKey = mode === "add" ? "previewBtnWait" : "previewBtnMixed";
+      titleKey = "previewTitleMixed";
+    } else if (pickWait && returnStatus === "not_needed") leadKey = "previewPickupNone";
+    else if (backWait && pickupStatus === "not_needed") leadKey = "previewReturnNone";
+    else if (pickWait && returnStatus === "later") leadKey = "previewPickupLater";
+    else if (backWait && pickupStatus === "later") leadKey = "previewReturnLater";
+    else if (backWait) leadKey = "previewReturnOnly";
+    return { title: t(lang, titleKey), lead: t(lang, leadKey), button: t(lang, buttonKey) };
+  }
+
+  function checkinCompleteMail(record, doc) {
+    var lang = record.lang || "ja";
+    var when = "";
+    if (global.OasisStore && record.consentAt && global.OasisStore.formatJstDisplay) when = global.OasisStore.formatJstDisplay(new Date(record.consentAt));
+    var docPath = record.docId && record.textVersion ? "#/checkin/doc/" + record.docId + "/" + lang + "?ver=" + encodeURIComponent(record.textVersion) : "";
+    var docUrl = docPath && global.OasisStore && global.OasisStore.publicPageUrl ? global.OasisStore.publicPageUrl(docPath) : docPath;
+    var companions = (record.numbers || []).filter(function (no) { return no !== record.repNo; });
+    var greet = lang === "en" ? "Dear " + record.name + "," : lang === "ko" ? record.name + " 님" : record.name + " 様";
+    var lead = {
+      ja: "オンラインチェックインが完了しました。このメールは送迎予約の完了通知ではありません。",
+      en: "Your online check-in is complete. This message is not a transfer booking confirmation.",
+      "zh-Hant": "線上入住已完成。這封郵件不是接送預約完成通知。",
+      ko: "온라인 체크인이 완료되었습니다. 이 메일은 송영 예약 완료 안내가 아닙니다."
+    };
+    var subject = {
+      ja: "【オアシスレンタカー】オンラインチェックイン完了のお知らせ",
+      en: "[Oasis Rent a Car] Online check-in complete",
+      "zh-Hant": "【綠洲租車】線上入住完成通知",
+      ko: "[오아시스 렌터카] 온라인 체크인 완료 안내"
+    };
+    var lines = [
+      greet,
+      "",
+      lead[lang] || lead.ja,
+      "",
+      (lang === "en" ? "Name: " : lang === "zh-Hant" ? "姓名：" : lang === "ko" ? "이름: " : "予約者氏名：") + record.name,
+      (lang === "en" ? "Reception number: " : lang === "zh-Hant" ? "代表受理編號：" : lang === "ko" ? "대표 접수번호: " : "代表受付番号：") + record.repNo,
+      (lang === "en" ? "Other reception numbers: " : lang === "zh-Hant" ? "同行受理編號：" : lang === "ko" ? "동행 접수번호: " : "同行受付番号：") + (companions.join("、") || (lang === "en" ? "None" : lang === "zh-Hant" ? "無" : lang === "ko" ? "없음" : "なし")),
+      (lang === "en" ? "Rental start: " : lang === "zh-Hant" ? "取車日：" : lang === "ko" ? "대여일: " : "貸出日：") + (record.outDate || ""),
+      (lang === "en" ? "Rental return: " : lang === "zh-Hant" ? "還車日：" : lang === "ko" ? "반납일: " : "返却日：") + (record.inDate || ""),
+      (lang === "en" ? "Completed (Japan time): " : lang === "zh-Hant" ? "完成時間（日本時間）：" : lang === "ko" ? "완료 일시(일본 시간): " : "オンラインチェックイン完了日時：") + when,
+      (lang === "en" ? "Agreed at (Japan time): " : lang === "zh-Hant" ? "同意時間（日本時間）：" : lang === "ko" ? "동의 일시(일본 시간): " : "同意日時：") + when,
+      (lang === "en" ? "Document version: " : lang === "zh-Hant" ? "文件版本：" : lang === "ko" ? "문서 버전: " : "同意した文書のバージョン：") + (record.textVersion || (doc && doc.version) || ""),
+      "",
+      lang === "en" ? "This is a preview. No email is sent." : lang === "zh-Hant" ? "這是預覽，不會實際寄出。" : lang === "ko" ? "미리보기이며 실제로 발송하지 않습니다." : "これは送信プレビューです。実際には送信していません。",
+      lang === "en" ? "The notes you agreed to:" : lang === "zh-Hant" ? "您同意的注意事項：" : lang === "ko" ? "동의하신 주의사항:" : "同意した注意事項：",
+      docUrl || (lang === "en" ? "The agreed document could not be retrieved." : lang === "zh-Hant" ? "無法取得當時同意的文件。" : lang === "ko" ? "동의한 문서를 가져올 수 없습니다." : "同意した文書を取得できません。"),
+      (doc && doc.termsUrl) || "https://oasis-rent.com/terms.html",
+      "",
+      lang === "en" ? "From: reservation@shuttle.oasis-rent.com" : "差出人：reservation@shuttle.oasis-rent.com",
+      lang === "en" ? "Reply to: info@oasis-rent.com" : "問い合わせ先：info@oasis-rent.com"
+    ];
+    return { subject: subject[lang] || subject.ja, body: lines.join("\n") };
+  }
+
   function buildMail(booking, opts, role) {
     if (opts && opts.kind === "checkin") return checkinMail(booking, opts, role);
     var lang = role === "shop" ? "ja" : (booking.lang || "ja");
@@ -1523,6 +1825,9 @@
     weekday: weekday,
     placeName: placeName,
     statusName: statusName,
-    buildMail: buildMail
+    buildMail: buildMail,
+    checkinCompleteMail: checkinCompleteMail,
+    waitOutcome: waitOutcome,
+    waitPreview: waitPreview
   };
 })(typeof globalThis !== "undefined" ? globalThis : window);

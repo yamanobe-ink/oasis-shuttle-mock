@@ -82,6 +82,18 @@
     return parts.ymd + " " + parts.hour + ":" + parts.minute + ":" + parts.second + "." + String(jstMillis(date || nowDate())).padStart(3, "0");
   }
 
+  function formatJstDisplay(date) {
+    var parts = jstParts(date || nowDate());
+    return Number(parts.year) + "年" + Number(parts.month) + "月" + Number(parts.day) + "日 " + parts.hour + ":" + parts.minute + "（日本時間）";
+  }
+
+  function publicPageUrl(hash) {
+    var base = global.OasisPublicBase || "";
+    if (!base && typeof location !== "undefined" && location.href) base = String(location.href).split("#")[0];
+    if (!base) base = "http://127.0.0.1:8766/index.html";
+    return String(base).split("#")[0] + (hash || "");
+  }
+
   function notifyClock() {
     if (typeof global.dispatchEvent !== "function" || typeof global.Event !== "function") return;
     try { global.dispatchEvent(new global.Event("oasis-demo-clock")); } catch (e) { /* node selfcheck has no DOM event */ }
@@ -350,6 +362,7 @@
     leg.flightNo = head.flightNo || "";
     leg.flightDate = head.flightDate || "";
     leg.flightTime = head.flightTime || "";
+    leg.flightKind = head.flightKind || "";
     if (!details.length) return leg;
     if (booked.length) leg.status = "booked";
     else if (details.some(function (detail) { return detail.status === "waiting"; })) leg.status = "waiting";
@@ -388,6 +401,7 @@
               flightNo: leg.flightNo || "",
               flightDate: leg.flightDate || "",
               flightTime: leg.flightTime || "",
+              flightKind: leg.flightKind || "",
               note: "",
               taxiAt: ""
             });
@@ -555,23 +569,54 @@
       flightNo: isPickup && place === "airport" ? String(source.flightNo || "").trim() : "",
       flightDate: isPickup && place === "airport" ? String(source.flightDate || "").trim() : "",
       flightTime: isPickup && place === "airport" ? String(source.flightTime || "").trim() : "",
+      flightKind: isPickup && place === "airport" ? String(source.flightKind || "") : "",
       note: String(source.note || "").trim(),
       taxiAt: ""
     };
   }
 
-  function carsForPax(pax) {
+  function receptionCount(repNo, companionNos) {
+    var seen = {};
+    var count = 0;
+    cleanNumbers([repNo].concat(companionNos || [])).forEach(function (no) {
+      var key = normalizeNo(no);
+      if (!key || seen[key]) return;
+      seen[key] = true;
+      count += 1;
+    });
+    return count;
+  }
+
+  function carsForPax(pax, receptions) {
     var count = asInt(pax);
-    if (count >= 1 && count <= 9) return 1;
-    if (count >= 10 && count <= 18) return 2;
+    var many = Number(receptions) >= 2;
+    if (count >= 1 && count <= (many ? 9 : 8)) return 1;
+    if (many && count >= 10 && count <= 18) return 2;
     return 0;
   }
 
-  function legFromInput(choice, date, input, isPickup, asWait) {
+  function paxLimitError(pax, receptions) {
+    var count = asInt(pax);
+    if (count < 1) return null;
+    var many = Number(receptions) >= 2;
+    if (!many && count >= 9) return { key: "paxSingle" };
+    if (many && count >= 19) return { key: "paxConsult" };
+    return null;
+  }
+
+  function shuttleAfterFlight(flightDate, flightTime, kind, shuttleDate, shuttleTime) {
+    var flight = parseJst(flightDate + "T" + String(flightTime || "").slice(0, 5));
+    var shuttle = parseJst(shuttleDate + "T" + String(shuttleTime || "").slice(0, 5));
+    if (isNaN(flight.getTime()) || isNaN(shuttle.getTime())) return false;
+    var wait = kind === "international" ? 60 * 60000 : 0;
+    return shuttle.getTime() >= flight.getTime() + wait;
+  }
+
+  function legFromInput(choice, date, input, isPickup, asWait, receptions) {
     if (choice === "none") return blankLeg("not_needed");
     if (choice === "later") return blankLeg("later");
     input = input || {};
-    var count = carsForPax(input.pax) || (Number(input.vehicles) === 2 ? 2 : 1);
+    var count = carsForPax(input.pax, receptions);
     var details = [];
     var stamped = isoNow();
     for (var index = 0; index < count; index += 1) {
@@ -599,16 +644,23 @@
     details.forEach(function (detail, index) { detail.carNo = free[index] || ""; });
   }
 
-  function validateLeg(input, isPickup, errors, prefix) {
+  function validateLeg(input, isPickup, errors, prefix, receptions) {
     if (input.place !== "airport" && input.place !== "akamine") errors.push({ field: prefix + "Place", key: "placeRequired" });
     if (!isWhole(input.pax, 1)) errors.push({ field: prefix + "Pax", key: "paxRequired" });
-    else if (asInt(input.pax) > 18) errors.push({ field: prefix + "Pax", key: "paxConsult" });
+    else {
+      var limit = paxLimitError(input.pax, receptions);
+      if (limit) errors.push({ field: prefix + "Pax", key: limit.key });
+    }
     if (!isWhole(input.luggage, 0)) errors.push({ field: prefix + "Luggage", key: "luggageInvalid" });
     if (timesForDate(null, input.date || "").indexOf(input.time) < 0) errors.push({ field: prefix + "Time", key: "timeRequired" });
     if (isPickup && input.place === "airport") {
       if (!String(input.flightNo || "").trim()) errors.push({ field: "flightNo", key: "flightRequired" });
       if (!String(input.flightDate || "").trim()) errors.push({ field: "flightDate", key: "flightDateRequired" });
       if (!String(input.flightTime || "").trim()) errors.push({ field: "flightTime", key: "flightTimeRequired" });
+      if (input.flightKind !== "domestic" && input.flightKind !== "international") errors.push({ field: "flightKind", key: "flightKindRequired" });
+      else if (input.date && input.time && input.flightDate && input.flightTime && !shuttleAfterFlight(input.flightDate, input.flightTime, input.flightKind, input.date, input.time)) {
+        errors.push({ field: prefix + "Time", key: input.flightKind === "international" ? "flightIntl" : "flightDomestic" });
+      }
     }
   }
 
@@ -632,14 +684,240 @@
     return digits.length >= 8 && digits.length <= 15;
   }
 
+  function validYmd(value) {
+    var text = String(value || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+    var bits = text.split("-").map(Number);
+    var dt = new Date(Date.UTC(bits[0], bits[1] - 1, bits[2]));
+    return dt.getUTCFullYear() === bits[0] && dt.getUTCMonth() === bits[1] - 1 && dt.getUTCDate() === bits[2];
+  }
+
+  function snapshotConsent(doc, lang) {
+    var lines = doc && doc.text && doc.text[lang] && doc.text[lang].length ? doc.text[lang].slice() : [];
+    var pdf = "";
+    if (doc && doc.pdf && typeof doc.pdf === "object") pdf = doc.pdf[lang] || "";
+    else if (doc && typeof doc.pdf === "string") pdf = doc.pdf;
+    return {
+      id: doc ? doc.id : "",
+      version: doc ? doc.version : "",
+      effective: doc ? doc.effective : "",
+      lang: lang,
+      termsUrl: doc ? (doc.termsUrl || "") : "",
+      pdf: pdf,
+      text: lines
+    };
+  }
+
+  function makeConsentRecord(input) {
+    input = input || {};
+    var doc = currentConsentDoc();
+    var lang = input.lang || "ja";
+    var numbers = (input.numbers || []).slice();
+    return {
+      id: input.id || uid("ck"),
+      bookingId: input.bookingId || "",
+      token: input.token || uid("tk"),
+      repNo: input.repNo || "",
+      numbers: numbers,
+      name: input.name || "",
+      email: input.email || "",
+      phone: input.phone || "",
+      phoneCc: input.phoneCc || "+81",
+      lang: lang,
+      useShuttle: !!input.useShuttle,
+      outDate: input.outDate || "",
+      inDate: input.inDate || "",
+      consentAt: input.consentAt || isoNow(),
+      textVersion: input.textVersion || doc.version,
+      docId: input.docId || doc.id,
+      docSnapshot: input.docSnapshot || snapshotConsent(doc, lang),
+      kind: input.kind || (input.useShuttle ? "shuttle" : "none"),
+      consentKind: input.consentKind || "checkin"
+    };
+  }
+
+  function resolveConsentView(record) {
+    record = record || {};
+    var lang = record.lang || "";
+    var snap = record.docSnapshot;
+    if (snap && snap.lang === lang && snap.text && snap.text.length) {
+      return { ok: true, source: "snapshot", text: snap.text.slice(), pdf: snap.pdf || "", version: record.textVersion || snap.version || "", lang: lang };
+    }
+    var catalog = global.OasisConsentCatalog || { items: [] };
+    var doc = (catalog.items || []).filter(function (item) {
+      return item && item.id && item.id === record.docId && String(item.version) === String(record.textVersion);
+    })[0];
+    var lines = doc && doc.text ? doc.text[lang] : null;
+    if (doc && lines && lines.length) {
+      var file = "";
+      if (doc.pdf && typeof doc.pdf === "object") file = doc.pdf[lang] || "";
+      else if (typeof doc.pdf === "string") file = doc.pdf;
+      return { ok: true, source: "catalog", text: lines.slice(), pdf: file, version: doc.version, lang: lang };
+    }
+    return { ok: false, source: "", text: [], pdf: "", version: record.textVersion || "", lang: lang };
+  }
+
+  function consentTarget(record, asked) {
+    var numbers = [];
+    ((record && record.numbers) || []).concat(record && record.repNo ? [record.repNo] : []).forEach(function (no) {
+      var key = normalizeNo(no);
+      if (key && numbers.indexOf(key) < 0) numbers.push(key);
+    });
+    var key = normalizeNo(asked);
+    if (!key) return { ok: true, number: normalizeNo(record && record.repNo) || "" };
+    if (numbers.indexOf(key) < 0) return { ok: false, number: "" };
+    return { ok: true, number: key };
+  }
+
+  function sampleCheckinBookingId(id) {
+    var map = {
+      "pdf-ck-book1": "pdf-book1", "pdf-ck-book2": "pdf-book2", "pdf-ck-book3": "pdf-book3",
+      "pdf-ck-group1": "pdf-group1", "pdf-ck-group2": "pdf-group2",
+      "pdf-ck-full1": "pdf-full1", "pdf-ck-full2": "pdf-full2",
+      "pdf-ck-taxi1": "pdf-taxi1", "pdf-ck-van1": "pdf-van1", "pdf-ck-cancel1": "pdf-cancel1",
+      "pdf-ck-d29a": "pdf-d29a", "pdf-ck-d29b": "pdf-d29b", "pdf-ck-d29w": "pdf-d29w"
+    };
+    return map[id] || "";
+  }
+
+  function repairSampleFlights(state) {
+    var map = {
+      "pdf-book1-p": { flightKind: "domestic" },
+      "pdf-group1-p1": { flightKind: "international" },
+      "pdf-group1-p2": { flightKind: "international" },
+      "pdf-full1-p": { flightKind: "domestic" },
+      "pdf-staff1-p": { flightKind: "domestic" },
+      "pdf-taxi1-p": { flightKind: "international", flightNo: "OZ117", flightTime: "12:00" },
+      "mig-sample-yamada-pickup-0": { flightKind: "domestic" },
+      "mig-sample-sato-pickup-0": { flightKind: "domestic" },
+      "mig-sample-suzuki-pickup-0": { flightKind: "international" },
+      "mig-sample-suzuki-pickup-1": { flightKind: "international" }
+    };
+    var changed = false;
+    (state.bookings || []).forEach(function (booking) {
+      ["pickup", "return"].forEach(function (side) {
+        var leg = booking.legs && booking.legs[side];
+        if (!leg || !leg.details) return;
+        leg.details.forEach(function (detail) {
+          var spec = map[detail.id];
+          if (!spec) return;
+          if (!detail.flightKind && spec.flightKind) { detail.flightKind = spec.flightKind; changed = true; }
+          if (!detail.flightNo && spec.flightNo) { detail.flightNo = spec.flightNo; detail.place = detail.place || "airport"; changed = true; }
+          if (!detail.flightTime && spec.flightTime) { detail.flightTime = spec.flightTime; changed = true; }
+          if ((detail.flightNo || spec.flightNo) && !detail.flightDate) { detail.flightDate = detail.date || booking.outDate || ""; changed = true; }
+        });
+        var head = leg.details[0] || {};
+        if (head.flightKind && leg.flightKind !== head.flightKind) {
+          leg.flightKind = head.flightKind;
+          leg.flightNo = head.flightNo || "";
+          leg.flightTime = head.flightTime || "";
+          leg.flightDate = head.flightDate || "";
+          changed = true;
+        }
+      });
+    });
+    return changed;
+  }
+
+  function repairSampleConsent(state) {
+    var changed = false;
+    (state.checkins || []).forEach(function (record) {
+      var bookingId = sampleCheckinBookingId(record.id);
+      if (!bookingId) return;
+      var booking = (state.bookings || []).filter(function (item) { return item.id === bookingId; })[0];
+      if (booking) {
+        if (!record.outDate && booking.outDate) { record.outDate = booking.outDate; changed = true; }
+        if (!record.inDate && booking.inDate) { record.inDate = booking.inDate; changed = true; }
+      }
+      if (!record.docSnapshot || !record.docSnapshot.text || !record.docSnapshot.text.length) {
+        record.docSnapshot = snapshotConsent(currentConsentDoc(), record.lang || "ja");
+        changed = true;
+      }
+    });
+    return changed;
+  }
+
+  function pdfShuttleLines(row, vehicleText, checkinMark) {
+    var leg = row.leg || {};
+    var booking = row.booking || {};
+    var lines = [];
+    var alphard = leg.status === "alphard";
+    var marks = (leg.carNos || []).filter(Boolean).map(function (no) {
+      if (String(no) === "1") return "①";
+      if (String(no) === "2") return "②";
+      return String(no);
+    });
+    var pax = (leg.pax == null || leg.pax === "" ? "—" : leg.pax) + "名";
+    var place = leg.place === "airport" ? "那覇空港" : leg.place === "akamine" ? "赤嶺駅" : "";
+    var flight = "";
+    if (row.side === "pickup" && leg.place === "airport" && leg.flightNo) {
+      var kind = leg.flightKind === "international" ? "国際線" : leg.flightKind === "domestic" ? "国内線" : "";
+      flight = (kind ? kind + " " : "") + leg.flightNo;
+    }
+    var mark = checkinMark === "未" ? "チェックイン未" : checkinMark === "済" ? "済" : (checkinMark || "");
+    var head = alphard ? "【別車両手配済み】" + pax : (marks.length >= 2 ? "【送迎車" + marks.join("・") + "】" + pax : "送迎車" + (marks[0] || "—") + "　" + pax);
+    if (!flight && place) head += "　" + place;
+    if (mark && mark !== "チェックイン未") head += "　" + mark;
+    lines.push(head);
+    if (mark === "チェックイン未") lines.push(mark);
+    if (flight) lines.push((place ? place + "　" : "") + flight);
+    var vehicle = String(vehicleText || "").replace(/\s*\n\s*/g, "・").trim();
+    if (vehicle) lines.push("車両番号：" + vehicle);
+    var numbers = [booking.repNo].concat(booking.companionNos || []).filter(Boolean);
+    if (numbers.length) lines.push("受付番号：" + numbers.join("・"));
+    return lines;
+  }
+
+  function waitOrders(rows) {
+    var rank = {};
+    return (rows || []).map(function (row) {
+      var key = row.date + "|" + row.time + "|" + row.side;
+      rank[key] = (rank[key] || 0) + 1;
+      return rank[key];
+    });
+  }
+
+  function pdfStackHeight(blocks, lineH) {
+    return (blocks || []).reduce(function (sum, block) {
+      return sum + ((block.lines || []).length * lineH) + 8;
+    }, 0);
+  }
+
+  function layoutPages(items, limit) {
+    var pages = [];
+    var page = [];
+    var used = 0;
+    var seen = {};
+    function flush() {
+      if (page.length) pages.push(page);
+      page = [];
+      used = 0;
+    }
+    (items || []).forEach(function (item) {
+      var follow = item.follow || 0;
+      if (item.breakBefore && page.length) flush();
+      if (page.length && used + item.height + follow > limit) flush();
+      if (!page.length && item.section && seen[item.section] && item.continueHeight) {
+        var head = { type: "continue", section: item.section, height: item.continueHeight, text: item.continueText || "" };
+        page.push(head);
+        used += head.height;
+      }
+      page.push(item);
+      used += item.height;
+      if (item.section) seen[item.section] = true;
+    });
+    flush();
+    return pages;
+  }
+
   function validateSchedule(input, errors) {
     var pickup = input.pickup || (input.legs && input.legs.pickup) || {};
     var back = input.return || (input.legs && input.legs.return) || {};
     var pickupOn = input.pickupChoice === "book" || pickup.status === "booked";
     var returnOn = input.returnChoice === "book" || back.status === "booked";
-    if (pickupOn && pickup.place === "airport" && input.outDate && pickup.time && pickup.flightDate && pickup.flightTime) {
-      if ((pickup.flightDate + "T" + pickup.flightTime) > (input.outDate + "T" + pickup.time)) {
-        errors.push({ field: "flightTime", key: "flightAfterPickup" });
+    if (pickupOn && pickup.place === "airport" && input.outDate && pickup.time && pickup.flightDate && pickup.flightTime && pickup.flightKind) {
+      if (!shuttleAfterFlight(pickup.flightDate, pickup.flightTime, pickup.flightKind, input.outDate, pickup.time)) {
+        errors.push({ field: "flightTime", key: pickup.flightKind === "international" ? "flightIntl" : "flightDomestic" });
       }
     }
     if (pickupOn && returnOn && input.outDate && input.outDate === input.inDate) {
@@ -671,8 +949,9 @@
     var returnWindow = input.source === "staff" ? null : choiceWindowError(input.returnChoice, input.inDate, "return", at);
     if (pickupWindow) errors.push(pickupWindow);
     if (returnWindow) errors.push(returnWindow);
-    if (input.pickupChoice === "book" && !pickupWindow) validateLeg(Object.assign({ date: input.outDate }, input.pickup || {}), true, errors, "pickup");
-    if (input.returnChoice === "book" && !returnWindow) validateLeg(Object.assign({ date: input.inDate }, input.return || {}), false, errors, "return");
+    var receptions = receptionCount(input.repNo, input.companionNos);
+    if (input.pickupChoice === "book" && !pickupWindow) validateLeg(Object.assign({ date: input.outDate }, input.pickup || {}), true, errors, "pickup", receptions);
+    if (input.returnChoice === "book" && !returnWindow) validateLeg(Object.assign({ date: input.inDate }, input.return || {}), false, errors, "return", receptions);
     validateSchedule(input, errors);
     if (input.source !== "staff" && !input.consent) errors.push({ field: "consent", key: "consentRequired" });
     if (input.source !== "staff" && input.source !== "checkin") {
@@ -777,8 +1056,8 @@
       updatedAt: isoNow(),
       source: input.source || "customer",
       legs: {
-        pickup: legFromInput(input.pickupChoice, input.outDate, input.pickup || {}, true, input.asWait),
-        return: legFromInput(input.returnChoice, input.inDate, input.return || {}, false, input.asWait)
+        pickup: legFromInput(input.pickupChoice, input.outDate, input.pickup || {}, true, input.asWait, receptionCount(input.repNo, input.companionNos)),
+        return: legFromInput(input.returnChoice, input.inDate, input.return || {}, false, input.asWait, receptionCount(input.repNo, input.companionNos))
       },
       history: []
     };
@@ -826,6 +1105,8 @@
       ensureAccounts(state);
       if (migrateBookings(state)) save(state);
       if (ensurePdfDemo(state)) save(state);
+      if (repairSampleConsent(state)) save(state);
+      if (repairSampleFlights(state)) save(state);
       migrateCapacity(state);
       return state;
     } catch (e) {
@@ -1157,10 +1438,11 @@
       return finishReceipt(state, receipt, { ok: false, errors: [{ field: side + "Time", key: "window" + win.state.charAt(0).toUpperCase() + win.state.slice(1), side: side, opens: win.opens || "", date: date }] });
     }
     var errors = [];
-    validateLeg(input, side === "pickup", errors, side);
+    var sideReceptions = receptionCount(booking.repNo, booking.companionNos);
+    validateLeg(input, side === "pickup", errors, side, sideReceptions);
     if (!input.consent) errors.push({ field: "consent", key: "consentRequired" });
     if (errors.length) return finishReceipt(state, receipt, { ok: false, errors: errors });
-    var nextLeg = legFromInput("book", date, input, side === "pickup", input.asWait);
+    var nextLeg = legFromInput("book", date, input, side === "pickup", input.asWait, sideReceptions);
     (nextLeg.details || []).forEach(function (detail) { detail.numbers = numbersOf(booking); });
     var conflict = findNumberConflict(state, numbersOf(booking), side, booking.id);
     if (conflict) return finishReceipt(state, receipt, { ok: false, errors: [{ field: "repNo", key: "dupExternal", side: side, number: conflict.number }] });
@@ -1213,9 +1495,47 @@
       (actor === "staff" ? "スタッフが" : "") + label + "時の送迎を取り消しました。"));
     var promoted = released ? promoteWaits(state) : { promoted: [] };
     var mail = sendMails(state, booking, { kind: "cancel", side: side });
-    auditOp(state, { action: "booking.cancel", ok: true, bookingId: booking.id, repNo: booking.repNo, summary: label + "時の送迎を取り消しました。", before: { status: "active" }, after: { status: "cancelled", released: released } });
+    auditOp(state, { action: "booking.cancel", ok: true, bookingId: booking.id, repNo: booking.repNo, summary: label + "時の送迎を取り消しました。", before: { status: "active", side: side }, after: { status: "cancelled", released: released, side: side } });
     save(state);
     return { ok: true, booking: booking, released: released, promoted: promoted.promoted || [], mailOk: mail.ok };
+  }
+
+  function canCancelSide(leg) {
+    if (!leg) return false;
+    if (leg.status === "not_needed" || leg.status === "later" || leg.status === "cancelled") return false;
+    if (legMomentPast(leg, nowDate())) return false;
+    return true;
+  }
+
+  function cancelSides(token, sides, actor) {
+    var state = load();
+    var booking = findByToken(state, token);
+    if (!booking) return { ok: false, errors: [{ key: "notFound" }], kept: true };
+    var targets = (sides || []).filter(function (side) { return canCancelSide(booking.legs[side]); });
+    if (!targets.length) return { ok: false, errors: [{ key: "nothingToCancel" }], kept: true };
+    var before = targets.map(function (side) {
+      var leg = booking.legs[side];
+      return { side: side, status: leg.status, vehicles: leg.vehicles, time: leg.time };
+    });
+    var released = 0;
+    targets.forEach(function (side) { released += releaseLeg(state, booking.legs[side]); });
+    booking.updatedAt = isoNow();
+    var label = targets.map(function (side) { return side === "pickup" ? "貸出" : "返却"; }).join("・");
+    booking.history.push(history(actor === "staff" ? "staff_cancel" : "cancel", targets.join(","),
+      (actor === "staff" ? "スタッフが" : "") + label + "の送迎を取り消しました。"));
+    var promoted = released ? promoteWaits(state) : { promoted: [] };
+    var mail = sendMails(state, booking, { kind: "cancel", side: targets.length > 1 ? "both" : targets[0] });
+    auditOp(state, {
+      action: "booking.cancel",
+      ok: true,
+      bookingId: booking.id,
+      repNo: booking.repNo,
+      summary: label + "の送迎を取り消しました。レンタカー予約自体は取り消していません。",
+      before: { sides: before },
+      after: { sides: targets, status: "cancelled", released: released }
+    });
+    save(state);
+    return { ok: true, booking: booking, released: released, promoted: promoted.promoted || [], mailOk: mail.ok, sides: targets };
   }
 
   function releaseLeg(state, leg) {
@@ -1279,17 +1599,19 @@
         flightNo: leg.flightNo,
         flightDate: leg.flightDate,
         flightTime: leg.flightTime,
+        flightKind: leg.flightKind,
         date: side === "pickup" ? input.outDate : input.inDate
       };
-      validateLeg(shaped, side === "pickup", errors, side);
+      validateLeg(shaped, side === "pickup", errors, side, receptionCount(input.repNo, input.companionNos));
     });
     if (errors.length) return { ok: false, errors: errors, kept: true };
     validateSchedule(input, errors);
     if (errors.length) return { ok: false, errors: errors, kept: true };
 
+    var staffReceptions = receptionCount(input.repNo, input.companionNos);
     var nextLegs = {
-      pickup: nextStaffLeg(current.legs.pickup, input.legs.pickup, input.outDate, true),
-      return: nextStaffLeg(current.legs.return, input.legs.return, input.inDate, false)
+      pickup: nextStaffLeg(current.legs.pickup, input.legs.pickup, input.outDate, true, staffReceptions),
+      return: nextStaffLeg(current.legs.return, input.legs.return, input.inDate, false, staffReceptions)
     };
     ["pickup", "return"].forEach(function (side) {
       if (nextLegs[side].status === "cancelled") return;
@@ -1357,7 +1679,7 @@
     return { ok: true, booking: booking };
   }
 
-  function nextStaffLeg(previous, input, date, isPickup) {
+  function nextStaffLeg(previous, input, date, isPickup, receptions) {
     var status = input.status;
     if (status !== "booked" && status !== "not_needed" && status !== "later" && status !== "cancelled") status = previous.status;
     if (status !== "booked") {
@@ -1391,9 +1713,10 @@
       flightNo: input.flightNo,
       flightDate: input.flightDate,
       flightTime: input.flightTime,
+      flightKind: input.flightKind,
       second: input.second || null
     };
-    var leg = legFromInput("book", date, shaped, isPickup, false);
+    var leg = legFromInput("book", date, shaped, isPickup, false, receptions);
     var activePrev = (previous.details || []).filter(function (detail) { return detail.status !== "cancelled"; });
     var samePreviousTime = activePrev.length >= 2 && activePrev[0].time && activePrev[0].time === activePrev[1].time;
     if (!input.second && !samePreviousTime && activePrev.length >= 2 && Number(input.vehicles) === 2 && leg.details && leg.details[1] && activePrev[0].time === input.time) {
@@ -1594,7 +1917,8 @@
         time: fields.time,
         flightNo: fields.flightNo || "",
         flightDate: fields.flightDate || "",
-        flightTime: fields.flightTime || ""
+        flightTime: fields.flightTime || "",
+        flightKind: fields.flightKind || ""
       };
     }
 
@@ -1651,7 +1975,7 @@
       inDate: back,
       note: "ベビーカーが1台あります。",
       legs: {
-        pickup: booked({ place: "airport", vehicles: 1, pax: 3, luggage: 2, date: day, time: "11:00", flightNo: "GK305", flightDate: day, flightTime: "09:30" }),
+        pickup: booked({ place: "airport", vehicles: 1, pax: 3, luggage: 2, date: day, time: "11:00", flightNo: "GK305", flightDate: day, flightTime: "09:30", flightKind: "domestic" }),
         return: booked({ place: "akamine", vehicles: 1, pax: 3, luggage: 2, date: back, time: "15:00" })
       }
     });
@@ -1667,7 +1991,7 @@
       inDate: addDays(day, 6),
       note: "",
       legs: {
-        pickup: booked({ place: "airport", vehicles: 1, pax: 2, luggage: 1, date: day, time: "09:00", flightNo: "NH482", flightDate: day, flightTime: "08:10" }),
+        pickup: booked({ place: "airport", vehicles: 1, pax: 2, luggage: 1, date: day, time: "09:00", flightNo: "NH482", flightDate: day, flightTime: "08:10", flightKind: "domestic" }),
         return: blankLeg("later")
       }
     });
@@ -1710,7 +2034,7 @@
       inDate: addDays(day, 3),
       note: "大きめのスーツケースが4個あります。",
       legs: {
-        pickup: booked({ place: "airport", vehicles: 2, pax: 10, luggage: 4, date: day, time: "13:00", flightNo: "MM211", flightDate: day, flightTime: "11:40" }),
+        pickup: booked({ place: "airport", vehicles: 2, pax: 10, luggage: 4, date: day, time: "13:00", flightNo: "MM211", flightDate: day, flightTime: "11:40", flightKind: "international" }),
         return: blankLeg("not_needed")
       }
     });
@@ -1730,6 +2054,7 @@
       flightNo: spec.flightNo || "",
       flightDate: spec.flightDate || "",
       flightTime: spec.flightTime || "",
+      flightKind: spec.flightKind || "",
       note: "",
       taxiAt: spec.status === "taxi_wait" ? "2026-12-27T11:00:00.000Z" : "",
       carNo: spec.carNo || "",
@@ -1751,6 +2076,7 @@
     leg.flightNo = head.flightNo || "";
     leg.flightDate = head.flightDate || "";
     leg.flightTime = head.flightTime || "";
+    leg.flightKind = head.flightKind || "";
     return leg;
   }
 
@@ -1852,7 +2178,7 @@
       id: "pdf-book1", token: "pdf-book1", repNo: "PDF-BOOK1", name: "青木 蓮", phone: "90-0000-1101", note: "ベビーカーが1台あります。", outDate: day, inDate: day, checkinId: "pdf-ck-book1",
       history: customerHistory("チェックインのあと、貸出の送迎を予約しました。返却は後で予約する状態です。"),
       legs: {
-        pickup: pdfLeg("booked", [pdfDetail({ id: "pdf-book1-p", status: "booked", numbers: nums("PDF-BOOK1"), place: "airport", pax: 2, luggage: 1, date: day, time: "09:00", carNo: "1", flightNo: "GK101", flightDate: day, flightTime: "07:40" })]),
+        pickup: pdfLeg("booked", [pdfDetail({ id: "pdf-book1-p", status: "booked", numbers: nums("PDF-BOOK1"), place: "airport", pax: 2, luggage: 1, date: day, time: "09:00", carNo: "1", flightNo: "GK101", flightDate: day, flightTime: "07:40", flightKind: "domestic" })]),
         return: pdfLeg("later", [])
       }
     });
@@ -1861,8 +2187,8 @@
       history: customerHistory("代表のチェックインで同行の受付番号も完了にし、貸出を送迎車2台で予約しました。").concat([history("cancel", "return", "返却の送迎を取り消しました。チェックイン完了は残しています。", cancelAt)]),
       legs: {
         pickup: pdfLeg("booked", [
-          pdfDetail({ id: "pdf-group1-p1", status: "booked", numbers: nums("PDF-GROUP1", ["PDF-GROUP1B"]), place: "airport", pax: 12, luggage: 4, date: day, time: "10:20", carNo: "1", flightNo: "MM301", flightDate: day, flightTime: "08:50" }),
-          pdfDetail({ id: "pdf-group1-p2", status: "booked", numbers: nums("PDF-GROUP1", ["PDF-GROUP1B"]), place: "airport", pax: 0, luggage: 0, date: day, time: "10:20", carNo: "2", flightNo: "MM301", flightDate: day, flightTime: "08:50" })
+          pdfDetail({ id: "pdf-group1-p1", status: "booked", numbers: nums("PDF-GROUP1", ["PDF-GROUP1B"]), place: "airport", pax: 12, luggage: 4, date: day, time: "10:20", carNo: "1", flightNo: "MM301", flightDate: day, flightTime: "08:50", flightKind: "international" }),
+          pdfDetail({ id: "pdf-group1-p2", status: "booked", numbers: nums("PDF-GROUP1", ["PDF-GROUP1B"]), place: "airport", pax: 0, luggage: 0, date: day, time: "10:20", carNo: "2", flightNo: "MM301", flightDate: day, flightTime: "08:50", flightKind: "international" })
         ]),
         return: pdfLeg("cancelled", [pdfDetail({ id: "pdf-group1-r", status: "cancelled", numbers: nums("PDF-GROUP1", ["PDF-GROUP1B"]), place: "airport", pax: 12, luggage: 4, date: day, time: "18:20", carNo: "" })])
       }
@@ -1890,7 +2216,7 @@
       id: "pdf-full1", token: "pdf-full1", repNo: "PDF-FULL1", name: "青木 満", phone: "90-0000-1301", outDate: day, inDate: day, checkinId: "pdf-ck-full1",
       history: customerHistory("13:00の通常送迎車①を予約しました。"),
       legs: {
-        pickup: pdfLeg("booked", [pdfDetail({ id: "pdf-full1-p", status: "booked", numbers: nums("PDF-FULL1"), place: "airport", pax: 2, luggage: 1, date: day, time: "13:00", carNo: "1", flightNo: "NH521", flightDate: day, flightTime: "11:20" })]),
+        pickup: pdfLeg("booked", [pdfDetail({ id: "pdf-full1-p", status: "booked", numbers: nums("PDF-FULL1"), place: "airport", pax: 2, luggage: 1, date: day, time: "13:00", carNo: "1", flightNo: "NH521", flightDate: day, flightTime: "11:20", flightKind: "domestic" })]),
         return: pdfLeg("not_needed", [])
       }
     });
@@ -1906,7 +2232,7 @@
       id: "pdf-taxi1", token: "pdf-taxi1", repNo: "PDF-TAXI1", name: "青木 案内", phone: "90-0000-1401", outDate: day, inDate: day, checkinId: "pdf-ck-taxi1",
       history: customerHistory("13:00は通常2台が予約済みのため、キャンセル待ちになりました。", bookAt).concat([history("taxi", "pickup", "前日20:00の判定で、タクシー利用案内を作りました。13:00は満枠のままなので、通常送迎には繰り上がっていません。", taxiAt)]),
       legs: {
-        pickup: pdfLeg("taxi_wait", [pdfDetail({ id: "pdf-taxi1-p", status: "taxi_wait", numbers: nums("PDF-TAXI1"), place: "airport", pax: 2, luggage: 1, date: day, time: "13:00" })]),
+        pickup: pdfLeg("taxi_wait", [pdfDetail({ id: "pdf-taxi1-p", status: "taxi_wait", numbers: nums("PDF-TAXI1"), place: "airport", pax: 2, luggage: 1, date: day, time: "13:00", flightNo: "OZ117", flightDate: day, flightTime: "12:00", flightKind: "international" })]),
         return: pdfLeg("later", [])
       }
     });
@@ -1942,7 +2268,7 @@
       createdAt: staffAt, updatedAt: staffAt,
       history: [history("create", "", "スタッフが電話受付で送迎を登録しました。チェックインは完了にしていません。", staffAt)],
       legs: {
-        pickup: pdfLeg("booked", [pdfDetail({ id: "pdf-staff1-p", status: "booked", numbers: nums("PDF-STAFF1"), place: "airport", pax: 2, luggage: 1, date: day, time: "16:20", carNo: "1", flightNo: "GK880", flightDate: day, flightTime: "14:50" })]),
+        pickup: pdfLeg("booked", [pdfDetail({ id: "pdf-staff1-p", status: "booked", numbers: nums("PDF-STAFF1"), place: "airport", pax: 2, luggage: 1, date: day, time: "16:20", carNo: "1", flightNo: "GK880", flightDate: day, flightTime: "14:50", flightKind: "domestic" })]),
         return: pdfLeg("not_needed", [])
       }
     });
@@ -1994,7 +2320,9 @@
     rental("PDF-ABS-R", "新城 直子", "沖縄 500 あ 1902", other, day, "09:00", "14:10", "abs-r@example.com");
     state.csv.byNo["PDF-ABS-R"].status = "noShuttle";
     function putCheckin(spec) {
-      state.checkins.push({
+      var booking = state.bookings.filter(function (item) { return item.id === spec.bookingId; })[0];
+      var doc = currentConsentDoc();
+      state.checkins.push(makeConsentRecord({
         id: spec.id,
         bookingId: spec.bookingId,
         token: spec.id,
@@ -2006,10 +2334,15 @@
         phoneCc: "+81",
         lang: "ja",
         useShuttle: true,
+        outDate: booking ? booking.outDate : "",
+        inDate: booking ? booking.inDate : "",
         consentAt: ckAt,
-        textVersion: "pdf-2026-11",
-        kind: "shuttle"
-      });
+        textVersion: doc.version,
+        docId: doc.id,
+        docSnapshot: snapshotConsent(doc, "ja"),
+        kind: "shuttle",
+        consentKind: "checkin"
+      }));
     }
     [
       ["pdf-ck-book1", "pdf-book1", "PDF-BOOK1", ["PDF-BOOK1"], "青木 蓮"],
@@ -2424,6 +2757,7 @@
                 flightNo: head.flightNo,
                 flightDate: head.flightDate,
                 flightTime: head.flightTime,
+                flightKind: head.flightKind || "",
                 carNos: details.map(function (detail) { return detail.carNo; }).filter(Boolean)
               }
             });
@@ -2804,7 +3138,7 @@
     if (repRemoved) {
       if (!nextRep || remaining.indexOf(nextRep) < 0) errors.push({ key: "newRepRequired" });
       if (!String(input.name || "").trim() || !validEmail(input.email) || !String(input.phone || "").trim() || !validPhone(input.phone)) errors.push({ key: "newRepContact" });
-      if (!input.consent) errors.push({ field: "consent", key: "checkinConsent" });
+      if (!input.consent) errors.push({ field: "consent", key: "resizeConsent" });
     }
     var plan = {};
     ["pickup", "return"].forEach(function (side) {
@@ -2821,13 +3155,14 @@
         return;
       }
       var pax = asInt(input[side + "Pax"]);
-      if (pax > 18) {
-        errors.push({ key: "paxConsult", side: side });
+      var limit = pax === 0 ? null : paxLimitError(pax, remaining.length);
+      if (limit) {
+        errors.push({ key: limit.key === "paxSingle" ? "paxSingleResize" : "paxConsult", side: side });
         return;
       }
       var oldPax = Number(leg.pax) || 0;
       var oldCars = active.length;
-      var nextCars = pax === 0 ? 0 : carsForPax(pax);
+      var nextCars = pax === 0 ? 0 : carsForPax(pax, remaining.length);
       var closed = at.getTime() > deadlineDate(active[0].date).getTime();
       if (closed && (pax > oldPax || nextCars > oldCars)) errors.push({ key: "resizeIncrease", side: side });
       plan[side] = { pax: pax, nextCars: nextCars, oldCars: oldCars, waiting: active.some(function (detail) { return detail.status === "waiting" || detail.status === "taxi_wait"; }) };
@@ -2908,8 +3243,12 @@
         booking.email = String(input.email || "").trim();
         booking.phoneCc = input.phoneCc || booking.phoneCc || "+81";
         booking.phone = String(input.phone || "").trim();
-        var record = {
-          id: uid("ck"),
+        var stillShuttle = ["pickup", "return"].some(function (side) {
+          return activeLegDetails(booking.legs[side]).some(function (detail) {
+            return detail.status === "booked" || detail.status === "waiting" || detail.status === "taxi_wait" || detail.status === "alphard";
+          });
+        });
+        var record = makeConsentRecord({
           bookingId: booking.id,
           token: booking.token,
           repNo: booking.repNo,
@@ -2919,11 +3258,12 @@
           phone: booking.phone,
           phoneCc: booking.phoneCc,
           lang: booking.lang || "ja",
-          useShuttle: true,
-          consentAt: isoNow(),
-          textVersion: "pdf-2026-11",
-          kind: "rep-change"
-        };
+          useShuttle: stillShuttle,
+          outDate: booking.outDate,
+          inDate: booking.inDate,
+          kind: "rep-change",
+          consentKind: "rep-change"
+        });
         state.checkins = state.checkins || [];
         state.checkins.push(record);
         booking.checkinId = record.id;
@@ -2949,38 +3289,123 @@
     }
   }
 
+  function currentConsentDoc() {
+    var catalog = global.OasisConsentCatalog;
+    var id = catalog && catalog.current;
+    var item = catalog && (catalog.items || []).filter(function (doc) { return doc.id === id; })[0];
+    return item || { id: "notice-2026-11", version: "2026-11", effective: "2026-11-01", pdf: "", termsUrl: "https://oasis-rent.com/terms.html" };
+  }
+
+  function sendCheckinComplete(state, record) {
+    state.emails = state.emails || [];
+    if (state.emails.some(function (mail) { return mail.kind === "checkinComplete" && mail.checkinId === record.id; })) {
+      return { ok: true, duplicate: true, emails: [] };
+    }
+    var doc = currentConsentDoc();
+    var content = global.OasisI18n && global.OasisI18n.checkinCompleteMail
+      ? global.OasisI18n.checkinCompleteMail(record, doc)
+      : { subject: "【オアシスレンタカー】オンラインチェックイン完了のお知らせ", body: record.name + " 様\n\nオンラインチェックインが完了しました。これは送迎予約の完了通知ではありません。\n" };
+    var mail = {
+      id: uid("mail"),
+      bookingId: record.bookingId || "",
+      checkinId: record.id,
+      kind: "checkinComplete",
+      role: "customer",
+      to: record.email,
+      from: "reservation@shuttle.oasis-rent.com",
+      replyTo: SHOP_EMAIL,
+      subject: content.subject,
+      body: content.body,
+      status: "sent",
+      createdAt: isoNow(),
+      resendOf: ""
+    };
+    state.emails.unshift(mail);
+    return { ok: true, emails: [mail] };
+  }
+
+  function checkinNumberTaken(state, numbers, name, exceptId) {
+    var keys = numbers.map(normalizeNo).filter(Boolean);
+    var otherCheckin = (state.checkins || []).some(function (item) {
+      if (exceptId && item.id === exceptId) return false;
+      if (namesMatch(item.name, name)) return false;
+      return (item.numbers || [item.repNo]).some(function (no) { return keys.indexOf(normalizeNo(no)) >= 0; });
+    });
+    if (otherCheckin) return true;
+    return (state.bookings || []).some(function (booking) {
+      if (namesMatch(booking.name, name)) return false;
+      var pickup = booking.legs && booking.legs.pickup ? booking.legs.pickup.status : "";
+      var back = booking.legs && booking.legs.return ? booking.legs.return.status : "";
+      if (pickup === "cancelled" && back === "cancelled") return false;
+      return numbersOf(booking).some(function (no) { return keys.indexOf(no) >= 0; });
+    });
+  }
+
   function saveCheckin(input) {
     var state = load();
     input = input || {};
     var errors = [];
-    if (!String(input.repNo || "").trim()) errors.push({ field: "repNo", key: "repRequired" });
-    if (!String(input.name || "").trim()) errors.push({ field: "name", key: "nameRequired" });
-    if (!validEmail(input.email)) errors.push({ field: "email", key: "emailInvalid" });
+    var name = String(input.name || "").trim();
+    var rep = String(input.repNo || "").trim();
+    var email = String(input.email || "").trim();
+    var phone = String(input.phone || "").trim();
+    var outDate = String(input.outDate || "").trim();
+    var inDate = String(input.inDate || "").trim();
+    if (!rep) errors.push({ field: "repNo", key: "repRequired" });
+    if (!name) errors.push({ field: "name", key: "nameRequired" });
+    if (!email || !validEmail(email)) errors.push({ field: "email", key: "emailInvalid" });
     if (!input.consent) errors.push({ field: "consent", key: "checkinConsent" });
-    var companions = input.useShuttle ? cleanNumbers(input.companionNos) : [];
-    if (input.useShuttle) {
-      if (!String(input.phone || "").trim() || !validPhone(input.phone)) errors.push({ field: "phone", key: "phoneInvalid" });
-      var dup = internalDuplicate([input.repNo].concat(companions));
-      if (dup) errors.push({ field: "companions", key: "dupInternal", number: dup });
+    var companions = cleanNumbers(input.companionNos);
+    var same = (state.checkins || []).find(function (item) {
+      return namesMatch(item.name, name) && (item.numbers || [item.repNo]).some(function (no) { return normalizeNo(no) === normalizeNo(rep); });
+    });
+    var editing = null;
+    if (input.checkinId) editing = (state.checkins || []).find(function (item) { return item.id === input.checkinId; }) || null;
+    else if (same) editing = same;
+    if (editing && !namesMatch(editing.name, name)) {
+      errors.push({ field: "repNo", key: "numberTaken" });
+      editing = null;
     }
+    if ((input.phone === undefined || input.phone === null) && editing) phone = String(editing.phone || "").trim();
+    if (!phone) errors.push({ field: "phone", key: "phoneRequired" });
+    else if (!validPhone(phone)) errors.push({ field: "phone", key: "phoneInvalid" });
+    if ((input.outDate === undefined || input.outDate === null) && editing) outDate = String(editing.outDate || "").trim();
+    if ((input.inDate === undefined || input.inDate === null) && editing) inDate = String(editing.inDate || "").trim();
+    if (!outDate) errors.push({ field: "outDate", key: "outRequired" });
+    else if (!validYmd(outDate)) errors.push({ field: "outDate", key: "dateInvalid" });
+    if (!inDate) errors.push({ field: "inDate", key: "inRequired" });
+    else if (!validYmd(inDate)) errors.push({ field: "inDate", key: "dateInvalid" });
+    if (validYmd(outDate) && validYmd(inDate) && cmp(inDate, outDate) < 0) errors.push({ field: "inDate", key: "dateOrder" });
+    var dup = internalDuplicate([rep].concat(companions));
+    if (dup) errors.push({ field: "companions", key: "dupInternal", number: dup });
+    var numbers = rep ? [rep].concat(companions) : companions.slice();
+    if (rep && checkinNumberTaken(state, numbers, name, editing ? editing.id : "")) errors.push({ field: "repNo", key: "numberTaken" });
     if (errors.length) return { ok: false, errors: errors };
-    var numbers = [String(input.repNo).trim()].concat(companions);
-    var record = {
-      id: uid("ck"),
-      bookingId: "",
-      token: uid("tk"),
-      repNo: String(input.repNo).trim(),
+    if (editing) {
+      editing.email = email;
+      editing.phone = phone;
+      editing.phoneCc = input.phoneCc || editing.phoneCc || "+81";
+      editing.outDate = outDate;
+      editing.inDate = inDate;
+      editing.useShuttle = input.useShuttle === undefined ? editing.useShuttle : !!input.useShuttle;
+      editing.numbers = [editing.repNo].concat(companions.filter(function (no) { return normalizeNo(no) !== normalizeNo(editing.repNo); }));
+      save(state);
+      return { ok: true, checkin: editing, updated: true };
+    }
+    var record = makeConsentRecord({
+      repNo: rep,
       numbers: numbers,
-      name: String(input.name).trim(),
-      email: String(input.email).trim(),
-      phone: input.useShuttle ? String(input.phone || "").trim() : "",
+      name: name,
+      email: email,
+      phone: phone,
       phoneCc: input.phoneCc || "+81",
       lang: input.lang || "ja",
       useShuttle: !!input.useShuttle,
-      consentAt: isoNow(),
-      textVersion: "pdf-2026-11",
-      kind: input.useShuttle ? "shuttle" : "none"
-    };
+      outDate: outDate,
+      inDate: inDate,
+      kind: input.useShuttle ? "shuttle" : "none",
+      consentKind: "checkin"
+    });
     state.checkins = state.checkins || [];
     var owned = (state.bookings || []).find(function (booking) {
       return numbersOf(booking).indexOf(normalizeNo(record.repNo)) >= 0 && namesMatch(booking.name, record.name);
@@ -2998,52 +3423,42 @@
       owned.history = owned.history || [];
       owned.history.push(history("checkin", "", "お客さまがオンラインチェックインを完了しました。送迎予約、日時、送迎車、待機の順番はそのままです。"));
       state.checkins.push(record);
-      var linkedMail = sendMails(state, owned, { kind: "checkin", side: "both" });
+      var linkedMail = sendCheckinComplete(state, record);
       auditOp(state, { action: "checkin.complete", ok: true, bookingId: owned.id, repNo: record.repNo, summary: "既存の送迎予約を残してチェックインを完了しました。", after: { numbers: record.numbers.slice(), linked: true } });
       save(state);
       return { ok: true, checkin: record, booking: owned, linked: true, mailOk: linkedMail.ok };
     }
     if (!input.useShuttle) {
-      var numberTaken = (state.bookings || []).some(function (booking) {
-        return numbersOf(booking).indexOf(normalizeNo(record.repNo)) >= 0;
-      });
-      if (numberTaken) {
-        state.checkins.push(record);
-        auditOp(state, { action: "checkin.complete", ok: true, repNo: record.repNo, summary: "チェックインを保存しました。受付番号だけでは既存の送迎予約は開いていません。", after: { numbers: record.numbers.slice() } });
-        save(state);
-        return { ok: true, checkin: record };
-      }
-      var today = todayYmd();
       var booking = makeBooking({
         lang: record.lang,
         repNo: record.repNo,
-        companionNos: [],
+        companionNos: companions,
         name: record.name,
         email: record.email,
-        phoneCc: "+81",
-        phone: "00000000",
-        outDate: input.outDate || today,
-        inDate: input.inDate || today,
+        phoneCc: record.phoneCc,
+        phone: record.phone,
+        outDate: record.outDate,
+        inDate: record.inDate,
         note: "",
         pickupChoice: "none",
         returnChoice: "none",
         consent: false,
         source: "checkin"
       }, { id: uid("bk"), token: record.token });
-      booking.phone = "";
       booking.checkinId = record.id;
       record.bookingId = booking.id;
       state.bookings.push(booking);
       state.checkins.push(record);
-      var mail = sendMails(state, booking, { kind: "checkin", side: "both" });
+      var mail = sendCheckinComplete(state, record);
       auditOp(state, { action: "checkin.complete", ok: true, bookingId: booking.id, repNo: record.repNo, summary: "送迎なしでチェックインを完了しました。", after: { numbers: record.numbers, version: record.textVersion } });
       save(state);
       return { ok: true, checkin: record, booking: booking, mailOk: mail.ok };
     }
     state.checkins.push(record);
-    auditOp(state, { action: "checkin.complete", ok: true, repNo: record.repNo, summary: "チェックインを保存しました。送迎予約は別です。", after: { numbers: record.numbers.slice(), version: record.textVersion } });
+    var openMail = sendCheckinComplete(state, record);
+    auditOp(state, { action: "checkin.complete", ok: true, repNo: record.repNo, summary: "チェックインを保存しました。送迎予約は別です。", after: { numbers: record.numbers.slice(), version: record.textVersion, docId: record.docId } });
     save(state);
-    return { ok: true, checkin: record };
+    return { ok: true, checkin: record, mailOk: openMail.ok };
   }
 
   function checkinCovers(state, number) {
@@ -3344,8 +3759,22 @@
     deadlineDate: deadlineDate,
     windowState: windowState,
     carsForPax: carsForPax,
+    paxLimitError: paxLimitError,
+    receptionCount: receptionCount,
+    shuttleAfterFlight: shuttleAfterFlight,
+    cancelSides: cancelSides,
+    canCancelSide: canCancelSide,
+    consentDoc: currentConsentDoc,
     jstParts: jstParts,
     formatJst: formatJst,
+    formatJstDisplay: formatJstDisplay,
+    publicPageUrl: publicPageUrl,
+    resolveConsentView: resolveConsentView,
+    consentTarget: consentTarget,
+    pdfShuttleLines: pdfShuttleLines,
+    pdfStackHeight: pdfStackHeight,
+    layoutPages: layoutPages,
+    waitOrders: waitOrders,
     setDemoNow: setDemoNow,
     setDemoDelays: setDemoDelays,
     startDemoClock: startDemoClock,
@@ -3412,10 +3841,13 @@
     sendLatest: sendLatest,
     mailMatchesBooking: mailMatchesBooking,
     searchBookings: function (query) {
-      var q = String(query || "").trim().toUpperCase();
+      var raw = String(query || "").trim();
+      var q = raw.toUpperCase();
+      var name = raw.toLowerCase();
       if (!q) return [];
       return load().bookings.filter(function (booking) {
-        return numbersOf(booking).some(function (no) { return no.indexOf(q) >= 0; });
+        if (String(booking.name || "").toLowerCase().indexOf(name) >= 0) return true;
+        return numbersOf(booking).some(function (no) { return String(no).toUpperCase().indexOf(q) >= 0; });
       });
     },
     fillRemaining: fillRemaining,

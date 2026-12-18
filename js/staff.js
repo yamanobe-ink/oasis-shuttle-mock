@@ -4,7 +4,8 @@
   var root = null;
   var mode = "staff";
   var route = [];
-  var ui = { notice: "", errors: [], slotProblems: [], kept: false, filter: "", lookup: "", cancelled: false, create: null, edit: null, cap: null, capDialog: false, capAck: false, capStale: false, capBaseline: "", capDone: "", capOnlyHit: false, newKey: "", cancelAsk: null, resendAsk: null, returnFocus: null, focusDialog: false };
+  var ui = { notice: "", errors: [], slotProblems: [], kept: false, filter: "", lookup: "", lookupOpen: false, slotView: "all", cancelled: false, create: null, edit: null, cap: null, capDialog: false, capAck: false, capStale: false, capBaseline: "", capDone: "", capOnlyHit: false, newKey: "", cancelAsk: null, resendAsk: null, returnFocus: null, focusDialog: false };
+  var escapeHandler = null;
   var focusName = "";
   var demoClockTimer = null;
 
@@ -78,6 +79,7 @@
   }
   function paint() {
     if (!root) return;
+    document.body.classList.toggle("present-mode", location.hash.indexOf("/present") >= 0);
     document.body.classList.add("mode-staff");
     document.body.classList.remove("mode-customer");
     root.innerHTML = mode === "demo" ? demoHtml() : staffHtml();
@@ -121,6 +123,14 @@
     return lines;
   }
   function pdfWrap(ctx, text, max) {
+    var blocks = String(text || "").split("\n");
+    var lines = [];
+    blocks.forEach(function (block) {
+      pdfWrapBlock(ctx, block, max).forEach(function (line) { lines.push(line); });
+    });
+    return lines.length ? lines : [""];
+  }
+  function pdfWrapBlock(ctx, text, max) {
     var raw = String(text || "");
     var chunks = [];
     var buf = "";
@@ -658,8 +668,11 @@
     obj(1, ["<< /Type /Catalog /Pages 2 0 R >>"]);
     obj(2, ["<< /Type /Pages /Count " + count + " /Kids [" + pageIds.map(function (id) { return id + " 0 R"; }).join(" ") + "] >>"]);
     for (var p = 0; p < count; p++) {
-      var content = "q\n841.89 0 0 595.28 0 0 cm\n/Im0 Do\nQ\n";
-      obj(pageIds[p], ["<< /Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 595.28] /Contents " + contentIds[p] + " 0 R /Resources << /XObject << /Im0 " + imageIds[p] + " 0 R >> >> >>"]);
+      var portrait = canvases[p].height > canvases[p].width;
+      var pageW = portrait ? 595.28 : 841.89;
+      var pageH = portrait ? 841.89 : 595.28;
+      var content = "q\n" + pageW + " 0 0 " + pageH + " 0 0 cm\n/Im0 Do\nQ\n";
+      obj(pageIds[p], ["<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + pageW + " " + pageH + "] /Contents " + contentIds[p] + " 0 R /Resources << /XObject << /Im0 " + imageIds[p] + " 0 R >> >> >>"]);
       obj(contentIds[p], ["<< /Length " + content.length + " >>\nstream\n" + content + "endstream"]);
       obj(imageIds[p], [
         "<< /Type /XObject /Subtype /Image /Width " + canvases[p].width + " /Height " + canvases[p].height + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + images[p].length + " >>\nstream\n",
@@ -678,10 +691,357 @@
     push(xref);
     return concatBytes(chunks);
   }
+  function renderGridPdf(date, rows, extras) {
+    var font = pdfFont();
+    var width = 794;
+    var height = 1123;
+    var margin = 16;
+    var footer = 20;
+    var pt = 794 / 595.28;
+    function px(point) { return Math.round(point * pt * 10) / 10; }
+    var titleSize = px(17);
+    var bodySize = px(10);
+    var timeSize = px(12);
+    var headSize = px(10);
+    var legendSize = px(9);
+    var lineH = Math.ceil(bodySize + 5);
+    var canvas = document.createElement("canvas");
+    var measure = canvas.getContext("2d");
+    function wrap(text, size, max) {
+      measure.font = size + "px " + font;
+      return pdfWrap(measure, text, max);
+    }
+    function platesOf(booking) {
+      if (!csvReady() || !booking) return "";
+      var plates = [];
+      [booking.repNo].concat(booking.companionNos || []).filter(Boolean).forEach(function (no) {
+        var hit = pdfCsvHit(no);
+        if (hit && hit.vehicle && plates.indexOf(hit.vehicle) < 0) plates.push(String(hit.vehicle));
+      });
+      return plates.join("・");
+    }
+    function markOf(numbers) {
+      var label = pdfCheckinLabel(numbers);
+      if (label === "完了") return "済";
+      if (label === "未完了") return "未";
+      return "未確認";
+    }
+    function rank(row) {
+      if (row.leg.status === "alphard") return 9;
+      var no = row.leg.carNos && row.leg.carNos[0];
+      return no ? Number(no) : 5;
+    }
+    var confirmed = rows.filter(function (row) { return row.leg.status === "booked" || row.leg.status === "alphard"; });
+    var waiting = rows.filter(function (row) { return row.leg.status === "waiting" || row.leg.status === "taxi_wait"; });
+    var byTime = {};
+    var times = [];
+    confirmed.forEach(function (row) {
+      if (!byTime[row.leg.time]) { byTime[row.leg.time] = { pickup: [], return: [] }; times.push(row.leg.time); }
+      byTime[row.leg.time][row.side].push(row);
+    });
+    times.sort();
+    var timeW = 62;
+    var colW = (width - margin * 2 - timeW) / 2;
+    var innerW = colW - 12;
+    function bookingBlock(row) {
+      var lines = S().pdfShuttleLines(row, platesOf(row.booking), markOf(pdfNumbers(row.booking)));
+      var wrapped = [];
+      lines.forEach(function (line) { wrap(line, bodySize, innerW).forEach(function (part) { wrapped.push(part); }); });
+      return { lines: wrapped, open: markOf(pdfNumbers(row.booking)) === "未", height: wrapped.length * lineH + 8 };
+    }
+    function sideHeight(blocks) {
+      return blocks.reduce(function (sum, block) { return sum + block.height; }, 0);
+    }
+    var contentLimit = height - margin - footer - (titleSize + 62);
+    var items = [];
+    items.push({ type: "section", section: "schedule", height: 26, follow: 24, text: "" });
+    items.push({ type: "columns", section: "schedule", height: 22, continueHeight: 48, continueText: "送迎予定（続き）" });
+    if (!times.length) {
+      items.push({ type: "empty", section: "schedule", height: 24, text: "確定した送迎はありません。", continueHeight: 48, continueText: "送迎予定（続き）" });
+    }
+    times.forEach(function (time) {
+      var left = byTime[time].pickup.slice().sort(function (a, b) { return rank(a) - rank(b); }).map(bookingBlock);
+      var right = byTime[time].return.slice().sort(function (a, b) { return rank(a) - rank(b); }).map(bookingBlock);
+      var guard = 0;
+      while ((left.length || right.length) && guard < 40) {
+        guard += 1;
+        var takeL = [];
+        var takeR = [];
+        var usedL = 0;
+        var usedR = 0;
+        while (left.length && usedL + left[0].height < contentLimit) { takeL.push(left.shift()); usedL += takeL[takeL.length - 1].height; }
+        while (right.length && usedR + right[0].height < contentLimit) { takeR.push(right.shift()); usedR += takeR[takeR.length - 1].height; }
+        if (!takeL.length && left.length) { takeL.push(left.shift()); usedL = takeL[0].height; }
+        if (!takeR.length && right.length) { takeR.push(right.shift()); usedR = takeR[0].height; }
+        items.push({
+          type: "time",
+          section: "schedule",
+          height: Math.max(S().pdfStackHeight(takeL, lineH), S().pdfStackHeight(takeR, lineH), 28) + 12,
+          time: time,
+          left: takeL,
+          right: takeR,
+          continueHeight: 48,
+          continueText: "送迎予定（続き）"
+        });
+      }
+    });
+    var waitRank = {};
+    waiting.sort(function (a, b) {
+      if (a.leg.time < b.leg.time) return -1;
+      if (a.leg.time > b.leg.time) return 1;
+      return String(a.booking.createdAt || "").localeCompare(String(b.booking.createdAt || ""));
+    });
+    var waitWidths = [72, 44, 56, 100, 150, 180, 136];
+    items.push({ type: "section", section: "wait", height: 24, follow: 22, text: "キャンセル待ち（送迎未確定）", continueHeight: 46, continueText: "キャンセル待ち（未確定・続き）" });
+    items.push({ type: "wait-head", section: "wait", height: 22, continueHeight: 46, continueText: "キャンセル待ち（未確定・続き）" });
+    if (!waiting.length) items.push({ type: "note", section: "wait", height: 20, text: "該当なし", continueHeight: 46, continueText: "キャンセル待ち（未確定・続き）" });
+    waiting.forEach(function (row) {
+      var key = row.leg.time + "|" + row.side;
+      waitRank[key] = (waitRank[key] || 0) + 1;
+      var place = row.leg.place === "airport" ? "那覇空港" : row.leg.place === "akamine" ? "赤嶺駅" : "";
+      var flight = row.side === "pickup" && row.leg.place === "airport" && row.leg.flightNo ? ((row.leg.flightKind === "international" ? "国際線 " : row.leg.flightKind === "domestic" ? "国内線 " : "") + row.leg.flightNo) : "";
+      var where = place + (flight ? " " + flight : "");
+      var state = markOf(pdfNumbers(row.booking)) + "・" + (row.leg.status === "taxi_wait" ? "タクシー案内済み・未確定" : "未確定");
+      var cells = [row.leg.time || "", row.side === "pickup" ? "貸出" : "返却", String(waitRank[key]), (row.leg.pax || "—") + "名/" + (row.leg.vehicles || 1) + "台", where, pdfNumbers(row.booking), state];
+      var wrappedCells = cells.map(function (cell, index) { return wrap(String(cell), bodySize, waitWidths[index] - 6); });
+      var rowLines = 1;
+      wrappedCells.forEach(function (lines) { rowLines = Math.max(rowLines, lines.length || 1); });
+      items.push({ type: "wait-row", section: "wait", height: 8 + rowLines * lineH, cells: wrappedCells, continueHeight: 46, continueText: "キャンセル待ち（未確定・続き）" });
+    });
+    var sheet = extras && extras.sheet ? extras.sheet : S().daySheet(date);
+    items.push({ type: "section", section: "idle", height: 24, follow: 54, text: "送迎予約なし", continueHeight: 48, continueText: "送迎予約なし（続き）" });
+    items.push({ type: "note", section: "idle", height: 36, size: legendSize, text: "利用時刻は、送迎不要・送迎未予約・未申込ではレンタカーの利用時刻です。取消済みでは、取り消した送迎の時刻です。車両番号はレンタカーの番号です。済はチェックイン済み、未は未完了です。", continueHeight: 48, continueText: "送迎予約なし（続き）" });
+    items.push({ type: "idle-head", section: "idle", height: 22, continueHeight: 48, continueText: "送迎予約なし（続き）" });
+    [["none", "送迎不要"], ["later", "送迎未予約"], ["cancelled", "取消済み"], ["absent", "未申込"]].forEach(function (kind) {
+      ["pickup", "return"].forEach(function (side) {
+        (sheet[side][kind[0]] || []).slice().sort(function (a, b) {
+          var aClock = pdfCsvValue(a.numbers, side === "pickup" ? "outTime" : "inTime") || a.time || "";
+          var bClock = pdfCsvValue(b.numbers, side === "pickup" ? "outTime" : "inTime") || b.time || "";
+          return String(aClock).localeCompare(String(bClock));
+        }).forEach(function (item) {
+          var csvClock = pdfCsvValue(item.numbers, side === "pickup" ? "outTime" : "inTime");
+          var vehicle = pdfCsvValue(item.numbers, "vehicle") || item.vehicle || "";
+          var clock = "";
+          if (kind[0] === "cancelled" && item.time) clock = item.time;
+          else if (csvClock) clock = csvClock;
+          var cells = [kind[1], side === "pickup" ? "貸出" : "返却", clock || "記載なし", vehicle || "記載なし", item.numbers || "", markOf(item.numbers)];
+          var widths = [100, 44, 76, 186, 266, 66];
+          var wrappedCells = cells.map(function (cell, index) { return wrap(String(cell), bodySize, widths[index] - 6); });
+          var rowLines = 1;
+          wrappedCells.forEach(function (lines) { rowLines = Math.max(rowLines, lines.length || 1); });
+          items.push({
+            type: "idle",
+            section: "idle",
+            height: 8 + rowLines * lineH,
+            cells: wrappedCells,
+            mark: markOf(item.numbers),
+            continueHeight: 48,
+            continueText: "送迎予約なし（続き）"
+          });
+        });
+      });
+    });
+    var scheduleHeight = 0;
+    var idleHeight = 0;
+    items.forEach(function (item) {
+      if (item.section === "idle") idleHeight += item.height;
+      else scheduleHeight += item.height;
+    });
+    if (scheduleHeight <= contentLimit && scheduleHeight + idleHeight > contentLimit) {
+      items.forEach(function (item) {
+        if (item.section === "idle" && item.type === "section") item.breakBefore = true;
+      });
+    }
+    var pages = S().layoutPages(items, contentLimit);
+    var drawn = [];
+    function newPage() {
+      var sheetCanvas = document.createElement("canvas");
+      sheetCanvas.width = width * 2;
+      sheetCanvas.height = height * 2;
+      var ctx = sheetCanvas.getContext("2d");
+      ctx.scale(2, 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = "#16324a";
+      ctx.font = "700 " + titleSize + "px " + font;
+      var title = date.slice(0, 4) + "年" + Number(date.slice(5, 7)) + "月" + Number(date.slice(8, 10)) + "日（" + global.OasisI18n.weekday("ja", date) + "）送迎予定表";
+      ctx.fillText(title, margin, margin + titleSize);
+      ctx.fillStyle = "#222222";
+      ctx.font = "400 " + legendSize + "px " + font;
+      ctx.fillText("チェックイン　済：完了／未：未完了", margin, margin + titleSize + 16);
+      ctx.fillText("車両番号はレンタカーの車両番号です。送迎車①②とは別です。", margin, margin + titleSize + 16 + legendSize + 3);
+      drawn.push(sheetCanvas);
+      return { ctx: ctx, y: margin + titleSize + 16 + legendSize + 3 + legendSize + 12 };
+    }
+    function rule(ctx, y, strong) {
+      ctx.strokeStyle = "#222222";
+      ctx.lineWidth = strong ? 1.6 : 0.6;
+      ctx.beginPath();
+      ctx.moveTo(margin, y);
+      ctx.lineTo(width - margin, y);
+      ctx.stroke();
+    }
+    function columns(ctx, y) {
+      ctx.fillStyle = "#f3f3f3";
+      ctx.fillRect(margin, y, width - margin * 2, 22);
+      ctx.fillStyle = "#111111";
+      ctx.font = "700 " + headSize + "px " + font;
+      ctx.fillText("時刻", margin + 4, y + 16);
+      ctx.fillText("出発（貸出）", margin + timeW + 6, y + 16);
+      ctx.fillText("返却", margin + timeW + colW + 6, y + 16);
+      rule(ctx, y + 22, true);
+      return y + 22;
+    }
+    function idleHead(ctx, y) {
+      ctx.fillStyle = "#f3f3f3";
+      ctx.fillRect(margin, y, width - margin * 2, 22);
+      ctx.fillStyle = "#111111";
+      ctx.font = "700 " + bodySize + "px " + font;
+      var labels = ["区分", "方向", "利用時刻", "車両番号", "受付番号", "済・未"];
+      var widths = [100, 44, 76, 186, 266, 66];
+      var x = margin + 2;
+      labels.forEach(function (label, index) { ctx.fillText(label, x, y + 16); x += widths[index]; });
+      rule(ctx, y + 22, true);
+      return y + 22;
+    }
+    function waitHead(ctx, y) {
+      ctx.fillStyle = "#f3f3f3";
+      ctx.fillRect(margin, y, width - margin * 2, 22);
+      ctx.fillStyle = "#111111";
+      ctx.font = "700 " + headSize + "px " + font;
+      var labels = ["希望時刻", "区分", "待機順", "人数・台数", "場所・便", "受付番号", "状態"];
+      var x = margin + 2;
+      labels.forEach(function (label, index) { ctx.fillText(label, x, y + 16); x += waitWidths[index]; });
+      rule(ctx, y + 22, true);
+      return y + 22;
+    }
+    function paintLines(ctx, lines, x, y, open) {
+      lines.forEach(function (line, index) {
+        var top = y + index * lineH;
+        var token = "チェックイン未";
+        var at = open ? line.indexOf(token) : -1;
+        ctx.font = (at >= 0 ? "700 " : "400 ") + bodySize + "px " + font;
+        if (at >= 0) {
+          var shift = ctx.measureText(line.slice(0, at)).width;
+          var w = ctx.measureText(token).width + 8;
+          ctx.strokeStyle = "#111111";
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(x + shift - 3, top - bodySize - 1, w, bodySize + 4);
+        }
+        ctx.fillStyle = "#111111";
+        ctx.fillText(line, x, top);
+      });
+    }
+    pages.forEach(function (page) {
+      var view = newPage();
+      var ctx = view.ctx;
+      var y = view.y;
+      page.forEach(function (item) {
+        if (item.type === "continue") {
+          ctx.font = "700 " + headSize + "px " + font;
+          ctx.fillStyle = "#111111";
+          ctx.fillText(item.text, margin, y + headSize);
+          y += 22;
+          if (item.section === "schedule") y = columns(ctx, y);
+          else if (item.section === "idle") y = idleHead(ctx, y);
+          else if (item.section === "wait") y = waitHead(ctx, y);
+          return;
+        }
+        if (item.type === "section") {
+          if (item.text) {
+            ctx.font = "700 " + px(13) + "px " + font;
+            ctx.fillStyle = "#111111";
+            ctx.fillText(item.text, margin, y + px(13));
+          }
+          y += item.height;
+          rule(ctx, y, true);
+          return;
+        }
+        if (item.type === "columns") {
+          y = columns(ctx, y);
+          return;
+        }
+        if (item.type === "idle-head") {
+          y = idleHead(ctx, y);
+          return;
+        }
+        if (item.type === "wait-head") {
+          y = waitHead(ctx, y);
+          return;
+        }
+        if (item.type === "time") {
+          ctx.strokeStyle = "#222222";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(margin, y, timeW, item.height);
+          ctx.strokeRect(margin + timeW, y, colW, item.height);
+          ctx.strokeRect(margin + timeW + colW, y, colW, item.height);
+          ctx.beginPath();
+          ctx.lineWidth = 1.8;
+          ctx.moveTo(margin + timeW + colW, y);
+          ctx.lineTo(margin + timeW + colW, y + item.height);
+          ctx.stroke();
+          ctx.fillStyle = "#111111";
+          ctx.font = "700 " + timeSize + "px " + font;
+          ctx.fillText(item.time, margin + 4, y + 8 + timeSize);
+          function paintStack(blocks, x) {
+            var cursor = y + 8;
+            blocks.forEach(function (block, index) {
+              if (index) {
+                cursor += 2;
+                ctx.beginPath();
+                ctx.strokeStyle = "#222222";
+                ctx.lineWidth = 0.8;
+                ctx.moveTo(x, cursor);
+                ctx.lineTo(x + colW - 12, cursor);
+                ctx.stroke();
+                cursor += 6;
+              }
+              paintLines(ctx, block.lines, x + 2, cursor + bodySize, block.open);
+              cursor += block.lines.length * lineH;
+            });
+          }
+          paintStack(item.left, margin + timeW + 6);
+          paintStack(item.right, margin + timeW + colW + 6);
+          y += item.height;
+          return;
+        }
+        if (item.type === "wait-row" || item.type === "idle") {
+          ctx.fillStyle = "#111111";
+          var widths = item.type === "wait-row" ? waitWidths : [100, 44, 76, 186, 266, 66];
+          var x = margin + 2;
+          (item.cells || []).forEach(function (lines, index) {
+            var strong = item.type === "idle" && item.mark === "未" && index === 5;
+            ctx.font = (strong ? "700 " : "400 ") + bodySize + "px " + font;
+            (lines || []).forEach(function (line, lineIndex) {
+              ctx.fillText(line, x, y + 4 + bodySize + lineIndex * lineH);
+            });
+            x += widths[index];
+          });
+          y += item.height;
+          rule(ctx, y, false);
+          return;
+        }
+        var lines = item.lines || wrap(item.text || "", item.size || bodySize, width - margin * 2);
+        ctx.fillStyle = "#111111";
+        ctx.font = "400 " + (item.size || bodySize) + "px " + font;
+        lines.forEach(function (line, index) { ctx.fillText(line, margin, y + bodySize + index * lineH); });
+        y += item.height;
+      });
+    });
+    if (!drawn.length) newPage();
+    drawn.forEach(function (item, index) {
+      var g = item.getContext("2d");
+      g.setTransform(2, 0, 0, 2, 0, 0);
+      g.fillStyle = "#333333";
+      g.font = "400 " + headSize + "px " + font;
+      g.fillText((index + 1) + " / " + drawn.length, width - margin - 48, height - 12);
+    });
+    return drawn;
+  }
   function downloadDayPdf() {
     var date = staffDate();
     var rows = S().dayBookings(date, false);
-    var bytes = buildPdf(renderPdfPages(date, rows));
+    var bytes = buildPdf(renderGridPdf(date, rows));
     var blob = new Blob([bytes], { type: "application/pdf" });
     var link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
@@ -711,6 +1071,9 @@
       '<button class="btn primary" type="submit">再設定する</button></form><p><a href="#/staff">ログインへ戻る</a></p></div>';
   }
 
+  function dateFace(date) {
+    return date.slice(0, 4) + "年" + Number(date.slice(5, 7)) + "月" + Number(date.slice(8, 10)) + "日（" + global.OasisI18n.weekday("ja", date) + "）";
+  }
   function listHtml() {
     var date = staffDate();
     var rows = S().dayBookings(date, ui.cancelled);
@@ -731,12 +1094,12 @@
     });
     rows.forEach(function(r){if(r.leg.status in counts)counts[r.leg.status]++;if(pdfCheckinLabel(pdfNumbers(r.booking))==='未完了')open.add(r.booking.id);});
     counts.open=open.size;
-    var top='<div class="daily-count">'+Object.keys(counts).map(function(k){return btn('dailyFilter',k,labels[k]+'<strong>'+counts[k]+'件</strong>');}).join('')+'</div><p class="hint">件数を押して絞り込み、もう一度押して解除。未チェックインは下の確認一覧も含み、同じ予約の往復は1件です。</p>';
+    var top='<div class="daily-count">'+Object.keys(counts).map(function(k){return btn('dailyFilter',k,labels[k]+'<strong>'+counts[k]+'件</strong>');}).join('')+'</div>';
     function select(key,title,options){return '<label>'+title+'<select class="select" data-daily="'+key+'"><option value="">すべて</option>'+options.map(function(k){return '<option value="'+k+'"'+(ui[key]===k?' selected':'')+'>'+(labels[k]||k)+'</option>';}).join('')+'</select></label>';}
     var bottom='<section class="panel daily-list"><h2>送迎予約なし・確認一覧</h2>';
     if(sheet.csvMissing||sheet.rangeShort)bottom+='<p class="checkin-warn">CSVが未取込または対象期間外のため、未申込の一覧は完全ではありません。</p>';
     bottom+='<div class="daily-ctrl"><div>'+btn('dailySide','','すべて')+btn('dailySide','pickup','貸出')+btn('dailySide','return','返却')+'</div>'+select('dailyKind','送迎状況',['none','later','cancelled','absent'])+select('dailyCi','チェックイン',['完了','未完了','未確認'])+'</div><div class="table-wrap"><table><thead><tr><th>区分</th><th>レンタカー予定時刻</th><th>氏名</th><th>レンタカー車両番号</th><th>受付番号</th><th>送迎状況</th><th>チェックイン</th><th>操作</th></tr></thead><tbody>';
-    var shown=list.filter(function(r){return (!ui.dailySide||ui.dailySide===r.side)&&(!ui.dailyKind||ui.dailyKind===r.k)&&(!ui.dailyCi||ui.dailyCi===r.ci);}).sort(function(x,y){return (x.time||'99').localeCompare(y.time||'99');});
+    var shown=list.filter(function(r){var blob=((r.name||'')+' '+(r.n||'')).toLowerCase(); return (!ui.filter||blob.indexOf(ui.filter.toLowerCase())>=0)&&(!ui.dailySide||ui.dailySide===r.side)&&(!ui.dailyKind||ui.dailyKind===r.k)&&(!ui.dailyCi||ui.dailyCi===r.ci);}).sort(function(x,y){return (x.time||'99').localeCompare(y.time||'99');});
     shown.forEach(function(r){
       var link=r.b?'<a href="#/staff/booking/'+esc(r.b.id)+'">詳細</a>':'<button class="btn ghost small" data-action="daily-new" data-no="'+esc(r.n)+'" data-side="'+r.side+'">手動登録</button>';
       bottom+='<tr><td>'+(r.side==='pickup'?'貸出':'返却')+'</td><td>'+esc(r.time||'―')+'</td><td>'+esc(r.name||'―')+'</td><td>'+esc(r.vehicle||'―')+'</td><td>'+esc(r.n||'―')+'</td><td>'+tag(r.k)+'</td><td>'+checkinBadge(r.n)+'</td><td>'+link+'</td></tr>';
@@ -748,36 +1111,86 @@
       var blob = (row.booking.name + " " + row.booking.repNo + " " + row.booking.companionNos.join(" ")).toLowerCase();
       return !ui.filter || blob.indexOf(ui.filter.toLowerCase()) >= 0;
     });
-    var html = '<div class="main-head"><div><h1>予約一覧</h1></div>' +
-      '<div class="inline"><a class="btn primary" href="#/staff/new">予約を追加</a><div class="date-bar"><button type="button" class="btn ghost small" data-action="shift-day" data-delta="-1">前日</button><input class="input" type="date" name="staffDate" aria-label="表示日" value="' + esc(date) + '"><button type="button" class="btn ghost small" data-action="shift-day" data-delta="1">翌日</button><button type="button" class="btn ghost small" data-action="download-pdf">この日の送迎予定表をPDF出力</button></div></div></div>';
+    var html = '<div class="main-head"><h1>送迎予定</h1><div class="inline"><a class="btn primary" href="#/staff/new">予約を追加</a><button type="button" class="btn ghost" data-action="download-pdf">PDF出力</button></div></div>';
+    html += '<div class="staff-datebar"><button type="button" class="btn ghost" data-action="shift-day" data-delta="-1">前日</button><label class="date-face">' + esc(dateFace(date)) + '<input type="date" name="staffDate" aria-label="表示日" value="' + esc(date) + '"></label><button type="button" class="btn ghost" data-action="shift-day" data-delta="1">翌日</button><button type="button" class="btn ghost" data-action="staff-today">本日</button></div>';
     html += errorBox();
     var pdfDay = S().pdfDemoDate();
     if (pdfDay && pdfDay !== date) html += '<p class="hint"><button type="button" class="btn ghost small" data-action="pdf-demo-day">PDFの全パターン確認日（' + esc(pdfDay) + '）を開く</button></p>';
-    html += '<section class="panel" style="padding:16px;margin-bottom:16px"><h2>受付番号で全登録を検索</h2><p class="sub">この日の送迎一覧とは別に、未予約・送迎不要の登録も探せます。</p><label class="field"><span class="label-row">受付番号</span><input class="input" name="lookup" aria-label="受付番号で全登録を検索" value="' + esc(ui.lookup) + '" placeholder="受付番号"></label>';
-    if (ui.lookup) {
-      var found = S().searchBookings(ui.lookup);
-      if (!found.length) html += "<p>該当する登録はありません。</p>";
-      found.forEach(function (booking) {
-        html += '<p><a href="#/staff/booking/' + esc(booking.id) + '">' + esc(booking.name) + " / " + esc(booking.repNo) + "</a>　貸出 " + esc(booking.legs.pickup.status) + "　返却 " + esc(booking.legs.return.status) + "</p>";
-      });
-    }
-    html += "</section>";
-    html += top + '<div class="day-layout"><section class="panel board-panel"><h2>送迎予定</h2><p class="sub">時刻の早い順です。待機は未確定です。送迎車番号はレンタカーの車両番号とは別です。</p><div class="filters"><input class="input" name="filter" aria-label="氏名・受付番号" placeholder="氏名・受付番号" value="' + esc(ui.filter) + '"><label class="check"><input type="checkbox" name="cancelled"' + (ui.cancelled ? " checked" : "") + "> 取消済みも表示</label></div><div class=\"table-wrap\"><table><thead><tr><th>時刻</th><th>区分</th><th>場所</th><th>氏名</th><th>送迎車</th><th>人数</th><th>受付番号</th><th>状態</th><th>チェックイン</th><th>登録</th></tr></thead><tbody>";
-    if (!filtered.length) html += '<tr><td colspan="10">該当する送迎予定はありません。</td></tr>';
-    filtered.forEach(function (row) {
+    html += top + '<p class="hint">キャンセル待ちは待機のみ、タクシー案内済みは別件数です。どちらも通常の空き台数には入りません。別車両も通常枠を使いません。</p>';
+    html += '<div class="day-search"><input class="input" name="filter" aria-label="予約者名・受付番号で検索" placeholder="予約者名・受付番号で検索" value="' + esc(ui.filter) + '"><label class="check"><input type="checkbox" name="cancelled"' + (ui.cancelled ? " checked" : "") + '> 取消済みも表示</label><button type="button" class="btn ghost" data-action="lookup-open">全期間から予約を検索</button></div>';
+    html += '<div class="seg-row"><button type="button" class="btn ghost" data-action="slot-view" data-val="all" aria-pressed="' + (ui.slotView !== "busy") + '">すべての時間帯</button><button type="button" class="btn ghost" data-action="slot-view" data-val="busy" aria-pressed="' + (ui.slotView === "busy") + '">予約のある時間帯</button><a class="btn ghost" href="#/staff/capacity">受付台数の変更</a></div>';
+    function boardCard(row) {
       var place = row.leg.place === "airport" ? "那覇空港" : "赤嶺駅";
-      var statusLabel = { booked: "予約済み", cancelled: "取消済み", waiting: "未確定", taxi_wait: "タクシー案内済み・未確定", alphard: "別車両送迎手配済み" }[row.leg.status] || row.leg.status;
-      var cars = (row.leg.carNos && row.leg.carNos.length) ? row.leg.carNos.map(function (no) { return "送迎車" + no; }).join(" / ") : ((row.leg.vehicles || "—") + "台");
-      var group = (row.booking.companionNos || []).length ? "団体" : "";
-      html += '<tr class="clickable" data-href="#/staff/booking/' + row.booking.id + '"><td>' + esc(row.leg.time) + "</td><td>" + (row.side === "pickup" ? "貸出" : "返却") + (group ? " / " + group : "") + "</td><td>" + place + "</td><td>" + esc(row.booking.name) + "</td><td>" + esc(row.leg.status==='booked'?cars:row.leg.status==='alphard'?'別車両':'―') + "</td><td>" + esc(row.leg.pax) + "名</td><td>" + esc(row.booking.repNo) + (row.booking.companionNos && row.booking.companionNos.length ? " / " + esc(row.booking.companionNos.join("、")) : "") + "</td><td>" + tag(row.leg.status) + "</td><td>" + checkinBadge(pdfNumbers(row.booking)) + "</td><td>" + esc(sourceLabel(row.booking)) + "</td></tr>";
+      var cars = row.leg.status === "alphard" ? "別車両手配済み" : ((row.leg.carNos && row.leg.carNos.length) ? "送迎車" + row.leg.carNos.map(function (no) { return String(no) === "1" ? "①" : String(no) === "2" ? "②" : no; }).join("・") : "送迎車");
+      var two = row.leg.status !== "alphard" && row.leg.carNos && row.leg.carNos.length >= 2;
+      var flight = "";
+      if (row.side === "pickup" && row.leg.place === "airport" && row.leg.flightNo) {
+        var kind = row.leg.flightKind === "international" ? "国際線" : row.leg.flightKind === "domestic" ? "国内線" : "";
+        flight = (kind ? kind + " " : "") + row.leg.flightNo + (row.leg.flightTime ? " " + row.leg.flightTime + "着" : "");
+      }
+      var numbers = row.booking.repNo + ((row.booking.companionNos && row.booking.companionNos.length) ? "・" + row.booking.companionNos.join("・") : "");
+      var plates = [];
+      [row.booking.repNo].concat(row.booking.companionNos || []).filter(Boolean).forEach(function (no) {
+        var hit = pdfCsvHit(no);
+        if (hit && hit.vehicle && plates.indexOf(hit.vehicle) < 0) plates.push(hit.vehicle);
+      });
+      var vehicle = plates.join("・");
+      var open = pdfCheckinLabel(pdfNumbers(row.booking)) === "未完了";
+      return '<a class="board-card' + (open ? " is-open" : "") + '" href="#/staff/booking/' + esc(row.booking.id) + '"><span class="board-top"><strong>' + (two ? "【送迎車2台】 " : "") + esc(cars) + "　" + esc(row.leg.pax) + "名</strong>" + checkinBadge(pdfNumbers(row.booking)) + "</span><span>" + esc(place) + (flight ? "　" + esc(flight) : "") + "</span><span>車両番号：" + esc(vehicle || "記載なし") + "</span><span>受付番号：" + esc(numbers) + "</span><span>予約者：" + esc(row.booking.name) + "　" + esc(sourceLabel(row.booking)) + "　" + tag(row.leg.status) + "</span></a>";
+    }
+    var boardMap = {};
+    filtered.forEach(function (row) {
+      if (!boardMap[row.leg.time]) boardMap[row.leg.time] = { pickup: [], return: [] };
+      boardMap[row.leg.time][row.side].push(row);
     });
-    html += '</tbody></table></div></section><section class="panel board-panel"><h2>枠ごとの空き</h2><p class="sub">予約済み台数と、これから追加で受け付ける台数です。</p><div class="slots">';
-    slots.forEach(function (slot) {
-      var cls = slot.hold ? "closed" : slot.open === 0 ? "full" : "";
-      html += '<div class="slot ' + cls + '"><div><strong>' + slot.time + '</strong><div class="muted">予約済み' + slot.used + "台 / 追加受付" + slot.open + '台</div></div><div class="slot-free"><div class="free-num">' + slot.open + '</div><div class="muted">' + (slot.hold ? "停止" : slot.open === 0 ? "満枠" : "台まで受付") + "</div></div></div>";
+    function rank(row) {
+      if (row.leg.status === "waiting" || row.leg.status === "taxi_wait") return 20;
+      if (row.leg.status === "alphard") return 9;
+      var no = row.leg.carNos && row.leg.carNos[0];
+      return no ? Number(no) : 5;
+    }
+    var win = S().windowState(date);
+    var closed = win.state === "closed" || win.state === "past";
+    var times = slots.map(function (slot) { return slot.time; });
+    Object.keys(boardMap).forEach(function (time) { if (times.indexOf(time) < 0) times.push(time); });
+    times.sort();
+    if (ui.slotView === "busy" || ui.filter) times = times.filter(function (time) { return boardMap[time]; });
+    html += '<div class="table-wrap day-sheet"><table class="day-board"><thead><tr><th>時刻</th><th>出発（貸出）</th><th>返却</th><th>空き状況</th></tr></thead><tbody>';
+    if (!times.length) html += '<tr><td colspan="4">該当する送迎予定はありません。</td></tr>';
+    times.forEach(function (time) {
+      var slot = null;
+      slots.forEach(function (item) { if (item.time === time) slot = item; });
+      var face = "—";
+      var sub = "";
+      var cls = "";
+      if (slot) {
+        sub = "予約済み" + slot.used + "台 / 追加受付" + slot.open + "台";
+        if (slot.hold) { face = "受付停止"; cls = "is-stop"; }
+        else if (closed) { face = "受付終了"; cls = "is-closed"; }
+        else if (slot.open === 0) { face = "満枠"; cls = "is-full"; }
+        else { face = "残り" + slot.open + "台"; cls = "is-open"; }
+      }
+      var cell = boardMap[time] || { pickup: [], return: [] };
+      cell.pickup.sort(function (a, b) { return rank(a) - rank(b); });
+      cell.return.sort(function (a, b) { return rank(a) - rank(b); });
+      var left = cell.pickup.map(boardCard).join("") || '<span class="muted">－</span>';
+      var right = cell.return.map(boardCard).join("") || '<span class="muted">－</span>';
+      html += '<tr class="' + (boardMap[time] ? "" : "is-empty") + '"><th>' + esc(time) + "</th><td>" + left + "</td><td>" + right + '</td><td class="slot-cell ' + cls + '"><strong>' + esc(face) + '</strong><span>' + esc(sub) + "</span></td></tr>";
     });
-    html += "</div></section></div>";
-    return shell("list",html+bottom);
+    html += "</tbody></table></div>";
+    if (ui.lookupOpen) {
+      ui.focusDialog = true;
+      html += '<div class="modal-back"><div class="modal" role="dialog" aria-modal="true"><h2>全期間から予約を検索</h2><p class="hint">選択日の一覧とは別です。受付番号、同行受付番号、予約者名で探せます。空き台数は変わりません。</p><input class="input" name="lookup" aria-label="全期間の予約を検索" placeholder="予約者名・受付番号" value="' + esc(ui.lookup) + '">';
+      if (ui.lookup) {
+        var found = S().searchBookings(ui.lookup);
+        if (!found.length) html += "<p>該当する登録はありません。</p>";
+        found.slice(0, 30).forEach(function (booking) {
+          html += '<p><a href="#/staff/booking/' + esc(booking.id) + '">' + esc(booking.name) + " / " + esc(booking.repNo) + "</a></p>";
+        });
+      }
+      html += '<div class="modal-actions"><button type="button" class="btn ghost" data-action="lookup-close">閉じる</button></div></div></div>';
+    }
+    return shell("list", html + bottom);
   }
 
   function detailHtml(id) {
@@ -790,6 +1203,7 @@
     html += '<div class="detail-grid"><div class="detail-col">';
     html += '<div class="detail-block">' + sideDetail(booking, "pickup") + cancelButton(booking, "pickup") + "</div>";
     html += '<div class="detail-block">' + sideDetail(booking, "return") + cancelButton(booking, "return") + "</div>";
+    if (S().canCancelSide(booking.legs.pickup) && S().canCancelSide(booking.legs.return)) html += '<p><button type="button" class="btn danger" data-action="staff-cancel-ask" data-id="' + esc(booking.id) + '" data-side="both">貸出・返却の送迎を取り消す</button></p>';
     html += '</div><div class="detail-col"><section class="panel staff-memo"><h2>スタッフメモ</h2><form data-form="staff" data-kind="memo" data-id="' + esc(id) + '"><textarea class="textarea" name="staffMemo" placeholder="店舗内の申し送り">' + esc(booking.staffMemo || "") + '</textarea><p class="hint">お客さま画面と案内メールには出ません。</p><button class="btn primary" type="submit">メモを保存</button></form></section>';
     html += '<section class="panel"><h2>連絡先・番号</h2><div class="panel-body">' +
       line("代表受付番号", booking.repNo) + line("同行受付番号", booking.companionNos.join("、") || "なし") +
@@ -811,26 +1225,60 @@
     if (ui.cancelAsk && ui.cancelAsk.id === id) html += cancelDialog(booking);
     return shell("list", html);
   }
+  function cancelLine(booking, side) {
+    var leg = booking.legs[side];
+    if (!leg) return "";
+    var head = (leg.details || []).filter(function (detail) { return detail.status === "booked"; })[0] || leg;
+    var cars = (leg.details || []).filter(function (detail) { return detail.status === "booked"; }).length || leg.vehicles || 0;
+    var place = (head.place || leg.place) === "akamine" ? "赤嶺駅" : "那覇空港";
+    var routeText = side === "pickup" ? place + " → 店舗" : "店舗 → " + place;
+    return "<p><strong>" + (side === "pickup" ? "貸出時" : "返却時") + "</strong><br>" + esc(ymdText(head.date || leg.date) + " " + (head.time || leg.time || "")) + "<br>" + esc(routeText) + "<br>送迎車" + esc(cars) + "台</p>";
+  }
   function cancelDialog(booking) {
     var side = ui.cancelAsk.side;
-    var leg = booking.legs[side];
-    var title = side === "pickup" ? "貸出" : "返却";
+    var both = side === "both";
     ui.focusDialog = true;
-    return '<div class="modal-back"><div class="modal" role="dialog" aria-modal="true"><h2>' + title + 'の取消</h2><p>' + esc(booking.name) + " の" + title + "を取り消します。</p><p>" + esc(ymdText(leg.date) + " " + (leg.time || "")) + "　" + esc(leg.vehicles) + '台</p><p>既存のもう一方の予約は残します。この操作で追加受付の停止設定は解除しません。</p><div class="modal-actions"><button type="button" class="btn ghost" data-action="cancel-back">戻る</button><button type="button" class="btn danger" data-action="staff-cancel" data-token="' + esc(booking.token) + '" data-side="' + side + '">取り消す</button></div></div></div>';
+    var title = both ? "貸出・返却の送迎を取り消しますか？" : (side === "pickup" ? "貸出時の送迎を取り消しますか？" : "返却時の送迎を取り消しますか？");
+    var button = both ? "貸出・返却の送迎を取り消す" : (side === "pickup" ? "貸出時の送迎を取り消す" : "返却時の送迎を取り消す");
+    return '<div class="modal-back"><div class="modal" role="dialog" aria-modal="true"><h2>' + title + "</h2><p>予約者氏名　" + esc(booking.name) + "</p><p>受付番号　" + esc(booking.repNo) + "</p>" + (both || side === "pickup" ? cancelLine(booking, "pickup") : "") + (both || side === "return" ? cancelLine(booking, "return") : "") + "<p>取り消した送迎枠は解放されます。<br>レンタカーの予約自体は取り消されません。</p><div class=\"modal-actions\"><button type=\"button\" class=\"btn ghost\" data-action=\"cancel-back\">戻る</button><button type=\"button\" class=\"btn danger\" data-action=\"staff-cancel\" data-token=\"" + esc(booking.token) + "\" data-side=\"" + side + "\"" + (ui.cancelBusy ? " disabled" : "") + ">" + button + "</button></div></div></div>";
   }
   function line(label, value) { return '<div class="kv"><span>' + esc(label) + "</span><strong>" + esc(value) + "</strong></div>"; }
   function jstWhen(iso) {
+    if (S().formatJstDisplay) return S().formatJstDisplay(new Date(iso));
     var parts = S().jstParts(new Date(iso));
     return parts.ymd + " " + parts.hour + ":" + parts.minute + "（日本時間）";
   }
   function cancelButton(booking, side) {
     var leg = booking.legs[side];
-    if (!leg || leg.status !== "booked") return "";
+    if (!S().canCancelSide(leg)) return "";
     return '<button type="button" class="btn danger small" data-action="staff-cancel-ask" data-id="' + esc(booking.id) + '" data-token="' + esc(booking.token) + '" data-side="' + side + '">' + (side === "pickup" ? "貸出を取り消す" : "返却を取り消す") + "</button>";
   }
   function bindDialog() {
     var dialog = root.querySelector(".modal");
-    root.querySelectorAll(".main, .side").forEach(function (el) { el.inert = !!dialog; });
+    if (escapeHandler) {
+      document.removeEventListener("keydown", escapeHandler);
+      escapeHandler = null;
+    }
+    root.querySelectorAll("[inert]").forEach(function (el) { el.inert = false; });
+    if (dialog) {
+      root.querySelectorAll(".side").forEach(function (el) { el.inert = true; });
+      var main = root.querySelector(".main");
+      if (main) {
+        Array.prototype.forEach.call(main.children, function (child) {
+          if (!child.contains(dialog)) child.inert = true;
+        });
+      }
+      escapeHandler = function (event) {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        ui.capDialog = false;
+        ui.cancelAsk = null;
+        ui.resendAsk = null;
+        ui.lookupOpen = false;
+        paint();
+      };
+      document.addEventListener("keydown", escapeHandler);
+    }
     if (!dialog) {
       if (ui.returnFocus && ui.returnFocus.focus) {
         try { ui.returnFocus.focus(); } catch (e) { /* the opener may have been redrawn */ }
@@ -845,6 +1293,7 @@
         ui.capDialog = false;
         ui.cancelAsk = null;
         ui.resendAsk = null;
+        ui.lookupOpen = false;
         paint();
         return;
       }
@@ -879,11 +1328,8 @@
       html += line("送迎車", leg.details.filter(function (detail) { return detail.status !== "cancelled"; }).map(function (detail) {
         return detail.carNo ? "送迎車" + detail.carNo : (labels[detail.status] || detail.status);
       }).join(" / ") || "—");
-      if (head.flightNo) html += line("到着便", head.flightNo + " / " + ymdText(head.flightDate) + " " + head.flightTime);
+      if (head.flightNo) html += line("到着便", (head.flightKind === "international" ? "国際線 / " : head.flightKind === "domestic" ? "国内線 / " : "") + head.flightNo + " / " + ymdText(head.flightDate) + " " + head.flightTime);
       if (side === "return" && head.time) html += '<p class="hint">出発 ' + esc(head.time) + "。10分前までの来店を案内します。</p>";
-      if (head.status === "booked" || head.status === "waiting" || head.status === "taxi_wait" || head.status === "alphard") {
-        html += '<p><button type="button" class="btn danger small" data-action="staff-cancel-detail" data-token="' + esc(booking.token) + '" data-side="' + side + '" data-detail="' + esc(head.id) + '">この方向の送迎を取り消す</button></p>';
-      }
       if (head.status === "waiting" || head.status === "taxi_wait") {
         html += '<p class="hint">別車両は通常のハイエース枠を使いません。定員と荷物はハイエースと同じと扱わず、スタッフが確認してください。貸出車を空港へ届ける操作ではありません。</p>';
         html += '<p><button type="button" class="btn ghost small" data-action="alphard" data-id="' + esc(booking.id) + '" data-detail="' + esc(head.id) + '">別車両送迎手配済みにする</button></p>';
@@ -900,7 +1346,13 @@
     return html + "</article>";
   }
 
+  function waitFilters() {
+    if (!ui.waitDate) ui.waitDate = sessionStorage.getItem("oasis-wait-date") || S().todayYmd();
+    if (ui.waitSide == null) ui.waitSide = sessionStorage.getItem("oasis-wait-side") || "";
+    if (ui.waitQuery == null) ui.waitQuery = sessionStorage.getItem("oasis-wait-query") || "";
+  }
   function waitHtml() {
+    waitFilters();
     var rows = [];
     S().load().bookings.forEach(function (booking) {
       ["pickup", "return"].forEach(function (side) {
@@ -915,14 +1367,54 @@
       if (a.detail.time !== b.detail.time) return a.detail.time < b.detail.time ? -1 : 1;
       return a.booking.createdAt < b.booking.createdAt ? -1 : 1;
     });
-    var html = '<div class="main-head"><div><h1>待機一覧</h1><p class="lead">希望日時が同じ申込は、受け付けた順が基本です。2台は必要な枠が両方空いたときだけまとめて繰り上げます。</p></div></div>';
-    html += '<div class="table-wrap panel"><table><thead><tr><th>希望日時</th><th>順序</th><th>区分</th><th>氏名</th><th>人数</th><th>荷物</th><th>状態</th></tr></thead><tbody>';
-    if (!rows.length) html += '<tr><td colspan="7">待機はありません。</td></tr>';
-    rows.forEach(function (row, index) {
-      var label = { waiting: "キャンセル待ち", taxi_wait: "タクシー案内済み・待機継続", alphard: "別車両手配済み" }[row.detail.status];
-      html += '<tr class="clickable" data-href="#/staff/booking/' + esc(row.booking.id) + '"><td>' + esc(row.detail.date + " " + row.detail.time) + "</td><td>" + (index + 1) + "</td><td>" + (row.side === "pickup" ? "貸出" : "返却") + "</td><td>" + esc(row.booking.name) + "</td><td>" + esc(row.detail.pax) + "名</td><td>" + esc(row.detail.luggage) + "個</td><td>" + label + "</td></tr>";
+    var queue = [];
+    var arranged = [];
+    var grouped = {};
+    rows.forEach(function (row) {
+      if (row.detail.status === "alphard") { arranged.push(row); return; }
+      var key = row.booking.id + "|" + row.side + "|" + row.detail.time;
+      if (grouped[key]) { grouped[key].cars += 1; return; }
+      row.cars = 1;
+      grouped[key] = row;
+      queue.push(row);
+    });
+    var orders = S().waitOrders(queue.map(function (row) {
+      return { date: row.detail.date, time: row.detail.time, side: row.side };
+    }));
+    queue.forEach(function (row, index) { row.order = orders[index]; });
+    var query = String(ui.waitQuery || "").toLowerCase();
+    function matches(row) {
+      if (row.detail.date !== ui.waitDate) return false;
+      if (ui.waitSide && row.side !== ui.waitSide) return false;
+      if (!query) return true;
+      return (row.booking.name + " " + row.booking.repNo + " " + (row.booking.companionNos || []).join(" ")).toLowerCase().indexOf(query) >= 0;
+    }
+    var shown = queue.filter(matches);
+    var shownArranged = arranged.filter(matches);
+    var html = '<div class="main-head"><h1>キャンセル待ち</h1></div>';
+    html += '<div class="staff-datebar"><button type="button" class="btn ghost" data-action="wait-shift" data-delta="-1">前日</button><label class="date-face">' + esc(dateFace(ui.waitDate)) + '<input type="date" data-wait="waitDate" aria-label="表示日" value="' + esc(ui.waitDate) + '"></label><button type="button" class="btn ghost" data-action="wait-shift" data-delta="1">翌日</button><button type="button" class="btn ghost" data-action="wait-today">本日</button></div>';
+    html += '<div class="day-search"><input class="input" data-wait="waitQuery" aria-label="予約者名・受付番号で検索" placeholder="予約者名・受付番号で検索" value="' + esc(ui.waitQuery) + '"></div>';
+    html += '<div class="seg-row"><button type="button" class="btn ghost" data-action="wait-side" data-val="" aria-pressed="' + (!ui.waitSide) + '">すべて</button><button type="button" class="btn ghost" data-action="wait-side" data-val="pickup" aria-pressed="' + (ui.waitSide === "pickup") + '">貸出</button><button type="button" class="btn ghost" data-action="wait-side" data-val="return" aria-pressed="' + (ui.waitSide === "return") + '">返却</button></div>';
+    html += '<p class="hint">絞り込みは待機順を変えません。タクシー案内済みも送迎は未確定です。</p>';
+    html += "<p class=\"count-line\">キャンセル待ち　" + shown.length + "件</p>";
+    html += '<div class="table-wrap panel"><table class="staff-table"><thead><tr><th>希望時刻</th><th>区分</th><th>待機順</th><th>予約者</th><th>人数・台数</th><th>状態</th><th>操作</th></tr></thead><tbody>';
+    if (!shown.length) html += '<tr><td colspan="7">この日のキャンセル待ちはありません。</td></tr>';
+    shown.forEach(function (row) {
+      var place = row.detail.place === "akamine" ? "赤嶺駅" : "那覇空港";
+      var flight = row.side === "pickup" && row.detail.place !== "akamine" && row.detail.flightNo ? ((row.detail.flightKind === "international" ? "国際線 " : row.detail.flightKind === "domestic" ? "国内線 " : "") + row.detail.flightNo) : "";
+      var cars = row.cars || 1;
+      var label = row.detail.status === "taxi_wait" ? "タクシー案内済み・未確定" : "キャンセル待ち";
+      var numbers = row.booking.repNo + ((row.booking.companionNos || []).length ? "・" + row.booking.companionNos.join("・") : "");
+      html += '<tr><td>' + esc(row.detail.time) + '</td><td>' + (row.side === "pickup" ? "貸出" : "返却") + '</td><td>' + row.order + '</td><td>' + esc(row.booking.name) + '<br><span class="muted">' + esc(numbers) + "　" + esc(place) + (flight ? "　" + esc(flight) : "") + '</span></td><td>' + esc(row.detail.pax) + "名 / " + cars + '台</td><td><span class="wait-state">' + label + "</span><br>" + checkinBadge(numbers) + '</td><td><a href="#/staff/booking/' + esc(row.booking.id) + '">詳細</a></td></tr>';
     });
     html += "</tbody></table></div>";
+    if (shownArranged.length) {
+      html += '<h2 class="section-gap">別車両手配済み（繰上げ対象外）</h2><div class="table-wrap panel"><table class="staff-table"><tbody>';
+      shownArranged.forEach(function (row) {
+        html += "<tr><td>" + esc(row.detail.time) + "</td><td>" + (row.side === "pickup" ? "貸出" : "返却") + "</td><td>" + esc(row.booking.name) + "</td><td>" + esc(row.booking.repNo) + "</td><td>別車両手配済み</td><td><a href=\"#/staff/booking/" + esc(row.booking.id) + "\">詳細</a></td></tr>";
+      });
+      html += "</tbody></table></div>";
+    }
     return shell("wait", html);
   }
 
@@ -942,8 +1434,8 @@
     return shell("interval", html);
   }
 
-  function timeOptions(selected) {
-    return '<option value="">選択してください</option>' + S().TIMES.map(function (time) {
+  function timeOptions(selected, allow) {
+    return '<option value="">選択してください</option>' + S().TIMES.filter(function (time) { return !allow || allow(time); }).map(function (time) {
       return '<option value="' + time + '"' + (selected === time ? " selected" : "") + ">" + time + "</option>";
     }).join("");
   }
@@ -980,7 +1472,7 @@
       outDate: booking.outDate, inDate: booking.inDate, note: booking.note, lang: booking.lang || "ja",
       pickupStatus: pickup.status, pickupPlace: pickup.place, pickupVehicles: pickup.vehicles, pickupPax: pickup.pax, pickupLuggage: pickup.luggage, pickupTime: pickup.time,
       returnStatus: back.status, returnPlace: back.place, returnVehicles: back.vehicles, returnPax: back.pax, returnLuggage: back.luggage, returnTime: back.time,
-      flightNo: booking.legs.pickup.flightNo || "", flightDate: booking.legs.pickup.flightDate || "", flightTime: booking.legs.pickup.flightTime || ""
+      flightNo: booking.legs.pickup.flightNo || "", flightDate: booking.legs.pickup.flightDate || "", flightTime: booking.legs.pickup.flightTime || "", flightKind: booking.legs.pickup.flightKind || ""
     };
   }
   function contactFields(data) {
@@ -999,16 +1491,24 @@
     var html = '<section class="section-card"><h2>' + title + "</h2>";
     if (withStatus !== false) html += '<div class="field"><div class="label-row">送迎の状態</div><select class="select" name="' + side + 'Status">' + statusOptions(status) + "</select></div>";
     html += '<div class="field"><div class="label-row">' + (side === "pickup" ? "お迎え場所" : "送迎先") + '</div><select class="select" name="' + side + 'Place"><option value="airport"' + (data[side + "Place"] === "airport" ? " selected" : "") + '>那覇空港</option><option value="akamine"' + (data[side + "Place"] === "akamine" ? " selected" : "") + ">モノレール赤嶺駅</option></select></div>";
-    var judged = S().carsForPax(data[side + "Pax"]);
-    html += '<p class="hint">' + (judged ? "人数から送迎車は" + judged + "台です。2台は同じ時刻に空きが2台分あるときだけ確定します。レンタカーの車両番号ではありません。" : "19名以上は、この画面では確定できません。店舗相談として扱ってください。") + "</p>";
-    html += '<div class="split"><div class="field"><div class="label-row">利用人数</div><input class="input" type="number" min="1" name="' + side + 'Pax" value="' + esc(data[side + "Pax"] || "") + '"></div><div class="field"><div class="label-row">大きな荷物</div><input class="input" type="number" min="0" name="' + side + 'Luggage" value="' + esc(data[side + "Luggage"] == null ? "0" : data[side + "Luggage"]) + '"></div></div>';
-    html += '<div class="field"><div class="label-row">' + (side === "return" ? "返却送迎の予約時刻" : "お迎え時刻") + '</div><select class="select" name="' + side + 'Time">' + timeOptions(data[side + "Time"]) + "</select>";
+    var receptions = S().receptionCount(data.repNo, String(data.companions || "").split(/\n+/));
+    var judged = S().carsForPax(data[side + "Pax"], receptions);
+    var limit = S().paxLimitError(data[side + "Pax"], receptions);
+    html += '<p class="hint">' + (limit ? (limit.key === "paxSingle" ? "受付番号が1件の場合、送迎をご利用いただける人数は最大8名です。" : "19名以上は、この画面では確定できません。店舗相談として扱ってください。") : (judged ? "人数から送迎車は" + judged + "台です。2台は同じ時刻に空きが2台分あるときだけ確定します。レンタカーの車両番号ではありません。" : "")) + "</p>";
+    html += '<div class="split"><div class="field"><div class="label-row">利用人数</div><input class="input" type="number" min="1" max="' + (receptions >= 2 ? 18 : 8) + '" name="' + side + 'Pax" value="' + esc(data[side + "Pax"] || "") + '"></div><div class="field"><div class="label-row">大きな荷物</div><input class="input" type="number" min="0" name="' + side + 'Luggage" value="' + esc(data[side + "Luggage"] == null ? "0" : data[side + "Luggage"]) + '"></div></div>';
+    var allow = null;
+    if (side === "pickup" && data.pickupPlace === "airport" && data.flightKind && data.flightDate && data.flightTime) {
+      allow = function (time) { return S().shuttleAfterFlight(data.flightDate, data.flightTime, data.flightKind, date, time); };
+    }
+    html += '<div class="field"><div class="label-row">' + (side === "return" ? "返却送迎の予約時刻" : "お迎え時刻") + '</div><select class="select" name="' + side + 'Time">' + timeOptions(data[side + "Time"], allow) + "</select>";
     if (date && data[side + "Time"]) {
       var info = S().slotInfo(date, data[side + "Time"], data.id ? { id: data.id } : null);
       html += '<p class="hint">この予約を除いた空き：受付' + info.capacity + "台 / 使用" + info.used + "台 / 空き" + info.available + "台</p>";
     }
     html += "</div>";
-    if (side === "pickup") {
+    if (side === "pickup" && data.pickupPlace !== "akamine") {
+      html += '<div class="field"><div class="label-row">フライトの種類</div><select class="select" name="flightKind"><option value="">選択してください</option><option value="domestic"' + (data.flightKind === "domestic" ? " selected" : "") + '>国内線</option><option value="international"' + (data.flightKind === "international" ? " selected" : "") + ">国際線</option></select></div>";
+      if (data.flightKind === "international") html += '<div class="info-box">入国審査やお荷物の受け取りに時間がかかる場合がございます。飛行機の到着予定時刻から90分程度の余裕をもって、送迎時間をお選びください。</div>';
       html += '<div class="field"><div class="label-row">到着便名</div><input class="input" name="flightNo" value="' + esc(data.flightNo || "") + '"></div>';
       html += '<div class="split"><div class="field"><div class="label-row">到着予定日</div><input class="input" type="date" name="flightDate" value="' + esc(data.flightDate || "") + '"></div><div class="field"><div class="label-row">到着予定時刻</div><input class="input" type="time" name="flightTime" value="' + esc(data.flightTime || "") + '"></div></div>';
     }
@@ -1312,12 +1812,87 @@
     return shell('csv',html+'</tbody></table></div><p><a href="#/staff/mail">メール送信履歴・プレビューを確認する</a></p></section></div>');
   }
 
+  function checkinQuery() {
+    if (ui.checkinQuery == null) ui.checkinQuery = sessionStorage.getItem("oasis-checkin-query") || "";
+    return ui.checkinQuery;
+  }
   function checkinsHtml() {
-    var html = '<div class="main-head"><div><h1>チェックイン</h1></div></div><div class="table-wrap panel"><table><thead><tr><th>完了</th><th>代表</th><th>対象番号</th><th>言語</th><th>文面版</th><th>送迎</th></tr></thead><tbody>';
+    var query = checkinQuery().toLowerCase();
+    var html = '<div class="main-head"><div><h1>チェックイン</h1><p class="lead">代表者1名の同意で、ひもづく受付番号を完了にします。同行番号は本人の個別同意ではありません。</p></div></div>';
+    html += '<div class="filters"><input class="input" data-checkin-query placeholder="受付番号・氏名" value="' + esc(ui.checkinQuery || "") + '"></div>';
+    html += '<div class="table-wrap panel"><table><thead><tr><th>受付番号</th><th>区分</th><th>チェックイン</th><th>同意者</th><th>同意日時</th><th>言語</th><th>文書</th><th></th></tr></thead><tbody>';
+    var count = 0;
     S().checkins().forEach(function (record) {
-      html += "<tr><td>" + esc(jstWhen(record.consentAt)) + "</td><td>" + esc(record.repNo) + " " + esc(record.name) + "</td><td>" + esc((record.numbers || []).join("、")) + "</td><td>" + esc(record.lang) + "</td><td>" + esc(record.textVersion) + "</td><td>" + (record.useShuttle ? "利用" : "不要") + "</td></tr>";
+      var numbers = record.numbers && record.numbers.length ? record.numbers : [record.repNo];
+      numbers.forEach(function (no) {
+        var blob = (no + " " + record.name + " " + record.repNo).toLowerCase();
+        if (query && blob.indexOf(query) < 0) return;
+        count += 1;
+        var role = no === record.repNo ? "代表" : "同行";
+        var state = no === record.repNo ? "完了" : "完了（代表者による同意）";
+        var recordHref = "#/staff/checkins/" + esc(record.id) + "?no=" + encodeURIComponent(no);
+        html += "<tr><td>" + esc(no) + "</td><td>" + role + "</td><td>" + state + "</td><td>" + esc(record.name) + "</td><td>" + esc(jstWhen(record.consentAt)) + "</td><td>" + esc(record.lang) + "</td><td>" + esc(record.textVersion || record.docId || "") + '</td><td><a href="' + recordHref + '">個別の同意記録</a>　<a href="' + recordHref + '">同意内容を確認</a></td></tr>';
+      });
     });
+    if (!count) html += '<tr><td colspan="8">該当する同意記録はありません。</td></tr>';
     html += "</tbody></table></div>";
+    return shell("checkins", html);
+  }
+  function consentAsked(record) {
+    var hash = String(location.hash || "");
+    var asked = "";
+    var mark = hash.indexOf("?");
+    if (mark >= 0) asked = new URLSearchParams(hash.slice(mark + 1)).get("no") || "";
+    if (!asked) {
+      try { asked = sessionStorage.getItem("oasis-consent-no-" + record.id) || ""; } catch (e) { asked = ""; }
+    }
+    var target = S().consentTarget(record, asked);
+    if (target.ok) {
+      try { sessionStorage.setItem("oasis-consent-no-" + record.id, target.number); } catch (e2) {}
+    }
+    return target;
+  }
+  function consentHref(id, present, no) {
+    return "#/staff/checkins/" + id + (present ? "/present" : "") + "?no=" + encodeURIComponent(no);
+  }
+  function checkinRecordHtml(id, present) {
+    var record = S().checkins().filter(function (item) { return item.id === id; })[0];
+    if (!record || !record.consentAt) return shell("checkins", "<h1>同意済みの記録はありません。</h1>");
+    var target = consentAsked(record);
+    if (!target.ok) {
+      var refused = '<article class="consent-record"><h1>オンラインチェックイン同意記録</h1><p class="warn-box">指定された受付番号は、この同意記録の対象ではありません。</p></article>';
+      return present ? '<div class="present-mode">' + refused + "</div>" : shell("checkins", refused);
+    }
+    var representative = S().consentTarget(record, record.repNo).number;
+    var companionView = target.number !== representative;
+    var view = S().resolveConsentView(record);
+    var html = '<article class="consent-record' + (present ? " present-sheet" : "") + '"><h1>オンラインチェックイン同意記録</h1>';
+    html += line("対象となる受付番号", target.number);
+    html += line("代表受付番号", record.repNo);
+    if (companionView) html += '<p class="hint">この受付番号は、代表者によるオンラインチェックインの対象に含まれています。同行者本人の同意記録ではありません。</p>';
+    html += line("予約者氏名", record.name);
+    html += line("貸出日", record.outDate || "—");
+    html += line("返却日", record.inDate || "—");
+    html += line("チェックイン", companionView ? "完了（代表者による同意）" : "完了");
+    html += line("実際の同意者", record.name + "（代表者）");
+    html += line("同意日時（日本時間）", jstWhen(record.consentAt));
+    html += line("同意言語", record.lang || "");
+    html += line("同意した文書のバージョン", record.textVersion || record.docId || "");
+    if (record.consentKind === "rep-change" || record.kind === "rep-change") html += line("区分", "代表者交代の再同意");
+    if (view.ok && view.text.length) {
+      html += '<h2>同意した文書</h2><div class="doc-frozen">';
+      view.text.forEach(function (para) { html += "<p>" + esc(para) + "</p>"; });
+      html += "</div>";
+      if (view.pdf) html += '<p><a class="btn primary" href="' + esc(view.pdf) + '" target="_blank" rel="noopener">PDFを開く</a></p>';
+    } else html += '<p class="warn-box">同意時の文書を取得できません。別の版や別の言語では表示していません。</p>';
+    html += '<p class="hint">オンライン同意は、店舗での署名の代わりではありません。この画面は確認用モックであり、証跡の改ざん防止ではありません。</p>';
+    html += "</article>";
+    var selfHref = consentHref(id, false, target.number);
+    if (present) {
+      html += '<div class="actions present-tools"><button type="button" class="btn ghost" onclick="window.print()">個別の同意記録を印刷する</button><a class="btn ghost" href="' + selfHref + '">管理表示に戻る</a></div>';
+      return '<div class="present-mode">' + html + "</div>";
+    }
+    html += '<div class="actions"><a class="btn ghost" href="#/staff/checkins">一覧へ戻る</a><a class="btn primary" href="' + consentHref(id, true, target.number) + '">お客さまへの提示用表示に切り替える</a><button type="button" class="btn ghost" onclick="window.print()">個別の同意記録を印刷する</button></div>';
     return shell("checkins", html);
   }
 
@@ -1487,6 +2062,7 @@
     if (head === "wait") return waitHtml();
     if (head === "interval") return intervalHtml();
     if (head === "csv") return csvHtml();
+    if (head === "checkins" && route[1]) return checkinRecordHtml(String(route[1]).split("?")[0], String(route[2] || "").split("?")[0] === "present");
     if (head === "checkins") return checkinsHtml();
     if (head === "mail") return route[1] ? mailHtml(route[1]) : mailListHtml();
     if (head === "audit" && route[1]) return auditDetailHtml(route[1]);
@@ -1580,7 +2156,7 @@
       "<li>Q4 前日20:00を過ぎたあとも、お客さまは取消できます。再予約と当日変更はメール相談です。</li>" +
       "<li>Q5 照合は架空サンプルの取込です。実CSVの文字コードや日付形式は未検証で、本番対応済みではありません。</li>" +
       "<li>Q6 モックの連絡先は Sample@example.jp です。店舗の予約通知先 info@oasis-rent.com とは別です。</li>" +
-      "<li>Q7 タクシー補助は那覇空港と店舗の直行、1予約上限1,500円です。赤嶺駅は対象外です。自動精算はしていません。</li>" +
+      "<li>Q7 タクシー補助は那覇空港と店舗の直行です。受付番号ごとに片道1,500円、往復は受付番号ごとに3,000円です。赤嶺駅は対象外です。精算機能はありません。</li>" +
       "</ol><p class=\"hint\">空港から店舗までの送迎では、予約完了画面と案内メールに案内PDFへのリンクを出します。赤嶺駅の案内メールは地図リンク https://maps.app.goo.gl/1HtRxMHYUZ1FvQtr7 だけです。集合場所は推測で描いていません。</p></section>";
     html += '<p><a href="#/">お客さま画面</a> / <a href="#/staff">スタッフ画面</a></p></main>';
     return html;
@@ -1608,7 +2184,7 @@
       phoneCc: data.phoneCc || "+81", phone: data.phone, outDate: data.outDate, inDate: data.inDate, note: data.note,
       pickupChoice: data.pickupChoice, returnChoice: data.returnChoice,
       staffReason: data.staffReason || "",
-      pickup: { place: data.pickupPlace, vehicles: data.pickupVehicles, pax: data.pickupPax, luggage: data.pickupLuggage, time: data.pickupTime, flightNo: data.flightNo, flightDate: data.flightDate, flightTime: data.flightTime },
+      pickup: { place: data.pickupPlace, vehicles: data.pickupVehicles, pax: data.pickupPax, luggage: data.pickupLuggage, time: data.pickupTime, flightNo: data.flightNo, flightDate: data.flightDate, flightTime: data.flightTime, flightKind: data.flightKind || "" },
       return: { place: data.returnPlace, vehicles: data.returnVehicles, pax: data.returnPax, luggage: data.returnLuggage, time: data.returnTime }
     };
   }
@@ -1617,7 +2193,7 @@
       return {
         status: data[side + "Status"], place: data[side + "Place"], vehicles: data[side + "Vehicles"],
         pax: data[side + "Pax"], luggage: data[side + "Luggage"], time: data[side + "Time"],
-        flightNo: data.flightNo, flightDate: data.flightDate, flightTime: data.flightTime
+        flightNo: data.flightNo, flightDate: data.flightDate, flightTime: data.flightTime, flightKind: side === "pickup" ? (data.flightKind || "") : ""
       };
     }
     return {
@@ -1749,6 +2325,7 @@
       ui.capStale = false;
       ui.cancelAsk = null;
       ui.resendAsk = null;
+      ui.lookupOpen = false;
       paint();
       return true;
     }
@@ -1781,8 +2358,35 @@
       return true;
     }
     if (location.hash.indexOf("#/demo") !== 0 && !sessionStaff()) { paint(); return true; }
+    if (action === "lookup-open") { ui.lookupOpen = true; ui.focusDialog = true; paint(); return true; }
+    if (action === "lookup-close") { ui.lookupOpen = false; ui.lookup = ""; paint(); return true; }
+    if (action === "slot-view") { ui.slotView = node.dataset.val === "busy" ? "busy" : "all"; paint(); return true; }
+    if (action === "wait-shift") {
+      waitFilters();
+      ui.waitDate = S().addDays(ui.waitDate, Number(node.dataset.delta));
+      sessionStorage.setItem("oasis-wait-date", ui.waitDate);
+      paint();
+      return true;
+    }
+    if (action === "wait-today") {
+      ui.waitDate = S().todayYmd();
+      sessionStorage.setItem("oasis-wait-date", ui.waitDate);
+      paint();
+      return true;
+    }
+    if (action === "wait-side") {
+      ui.waitSide = node.dataset.val || "";
+      sessionStorage.setItem("oasis-wait-side", ui.waitSide);
+      paint();
+      return true;
+    }
     if (action === "shift-day") {
       setStaffDate(S().addDays(staffDate(), Number(node.dataset.delta)));
+      paint();
+      return true;
+    }
+    if (action === "staff-today") {
+      setStaffDate(S().todayYmd());
       paint();
       return true;
     }
@@ -1796,10 +2400,15 @@
     }
     if (action === "cancel-back") { ui.cancelAsk = null; paint(); return true; }
     if (action === "staff-cancel") {
-      var result = S().cancelSide(node.dataset.token, node.dataset.side, "staff");
+      if (ui.cancelBusy) return true;
+      ui.cancelBusy = true;
+      var result = node.dataset.side === "both"
+        ? S().cancelSides(node.dataset.token, ["pickup", "return"], "staff")
+        : S().cancelSide(node.dataset.token, node.dataset.side, "staff");
+      ui.cancelBusy = false;
       ui.cancelAsk = null;
       ui.errors = result.ok ? [] : (result.errors || []);
-      ui.notice = result.ok ? (result.already ? "すでに取り消されています。空きは増やしていません。" : "取り消しました。もう一方の予約は残しています。") : "";
+      ui.notice = result.ok ? (result.already || result.nothingToCancel ? "すでに取り消されています。空きは増やしていません。" : (node.dataset.side === "both" ? "貸出と返却の送迎を取り消しました。レンタカーの予約とチェックイン記録は残しています。" : "選択した方向の送迎を取り消しました。反対方向は残しています。")) : "取り消せませんでした。予約内容は変えていません。";
       paint();
       return true;
     }
@@ -1914,8 +2523,7 @@
       return true;
     }
     if (action === "staff-cancel-detail") {
-      var cancelled = S().cancelDetail(node.dataset.token, node.dataset.side, node.dataset.detail, "staff");
-      ui.notice = cancelled.ok ? "1台だけ取り消しました。ほかの明細は残しています。" : "取り消せません。";
+      ui.notice = "方向ごとの確認画面から取り消してください。";
       paint();
       return true;
     }
@@ -1925,6 +2533,20 @@
     var el = event.target;
     if (!el || !root || !root.contains(el)) return false;
     if(el.dataset.daily){ui[el.dataset.daily]=el.value;if(el.dataset.daily==='dailyCi'&&ui.dailyFilter==='open')ui.dailyFilter='';paint();return true;}
+    if (el.dataset.checkinQuery != null || el.hasAttribute("data-checkin-query")) {
+      ui.checkinQuery = el.value;
+      sessionStorage.setItem("oasis-checkin-query", el.value);
+      paint();
+      return true;
+    }
+    if (el.dataset.wait) {
+      ui[el.dataset.wait] = el.value;
+      if (el.dataset.wait === "waitDate") sessionStorage.setItem("oasis-wait-date", el.value);
+      if (el.dataset.wait === "waitSide") sessionStorage.setItem("oasis-wait-side", el.value);
+      if (el.dataset.wait === "waitQuery") sessionStorage.setItem("oasis-wait-query", el.value);
+      paint();
+      return true;
+    }
     if (el.dataset.action === "fail-next") { S().setFailNext(el.checked); ui.notice = el.checked ? "次の1回のメール作成を失敗させます。" : "メール作成の失敗設定を解除しました。"; paint(); return true; }
     if (el.dataset.action === "capacity-ack") { ui.capAck = !!el.checked; paint(); return true; }
     if (el.dataset.action === "capacity-filter") { ui.capOnlyHit = !!el.checked; paint(); return true; }
@@ -1947,6 +2569,10 @@
 
   global.OasisStaff = {
     render: function (mount, parts) { root = mount; mode = "staff"; route = parts || []; paint(); },
+    renderPdf: function (date, rows, extras) {
+      var use = rows == null ? S().dayBookings(date, false) : rows;
+      return buildPdf(renderGridPdf(date, use, extras));
+    },
     renderDemo: function (mount) { root = mount; mode = "demo"; paint(); },
     handleClick: handleClick,
     handleChange: handleChange,
